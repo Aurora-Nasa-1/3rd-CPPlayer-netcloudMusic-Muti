@@ -31,3 +31,7 @@ captures/
 /android/build/
 /android/local.properties
 /android/.gradle/
+
+# Python 字节码缓存（scripts/*.py 运行时生成）
+__pycache__/
+*.pyc
