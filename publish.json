@@ -1,0 +1,18 @@
+{
+  "plugin": ".",
+  "catalog": "catalog",
+  "publisher": "aurora-nasa-1",
+  "repositoryId": "io.github.aurora-nasa-1.cp-player",
+  "repositoryName": "CPPlayer Official Plugins",
+  "releaseRepo": "Aurora-Nasa-1/3rd-CPPlayer-netcloudMusic-Muti",
+  "tag": "v{version}",
+  "artifacts": [
+    { "platform": "windows", "arch": "x64", "runtime": "native", "path": "dist/ncm-api-rs-windows.zip" },
+    { "platform": "linux", "arch": "x64", "runtime": "native", "path": "dist/ncm-api-rs-linux.zip" },
+    { "platform": "macos", "arch": "arm64", "runtime": "native", "path": "dist/ncm-api-rs-macos.zip" },
+    { "platform": "macos", "arch": "x64", "runtime": "native", "path": "dist/ncm-api-rs-macos.zip" },
+    { "platform": "android", "arch": "arm64", "runtime": "native", "path": "dist/ncm-api-rs-android.zip" },
+    { "platform": "android", "arch": "armv7", "runtime": "native", "path": "dist/ncm-api-rs-android.zip" },
+    { "platform": "android", "arch": "x64", "runtime": "native", "path": "dist/ncm-api-rs-android.zip" }
+  ]
+}

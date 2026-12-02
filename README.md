@@ -10,6 +10,12 @@
 本模块纯 Rust 完整实现了 CPPlayer `kmp-sdk-v1` 契约，支持全部 162 项业务操作（包括曲库检索、解析、歌词、批量可用性、歌单、专辑、歌手、探索推荐、用户与账号会话、动态与社交、评论、一起听、MV与视频、DJ电台、云盘上传等）。
 SDK 的 `AuthActionRequest.countryCode` 是手机号登录和 `captcha.send` 的 typed 可选字段，接受 1–4 位数字；省略时沿用上游默认 `86`。当前 Native v1 positional wire 为兼容旧 Provider，Host 会在 auth-only `extraJson` 槽位传递该字段；Provider 在 wire 解码边界桥接为 typed 字段，业务逻辑不解析 `extraJson`。
 
+`accounts.session`（`getCurrentAccount`）在返回账号资料时会附加调用
+`vip_info_v2`，把会员档位与到期时间映射到新契约的 `accountType` / `expiresAtEpochMs`：
+`redVipLevel > 0` 为 `SVIP`，否则 `vipLevel` / `vipType` 有效为 `VIP`，未开通为 `Free`；
+到期时间取 `redVipExpireTime` 与 `expireTime` 中较晚者（epoch 毫秒）。VIP 接口失败或返回
+未知结构时只降级为不填这两个字段，不影响登录态判定。
+
 JNI 符号（导出至 `src/sdk/jni_session.rs`，供 JVM / Android 的标准 NativeSession 路径使用）：
 ```
 Java_cp_player_core_provider_netease_NeteaseJniSession_createNative
@@ -107,9 +113,22 @@ git tag v0.3.0 && git push origin v0.3.0
 ```
 
 CI 会自动：把 Cargo.toml 同步成 tag 版本（`scripts/set_cargo_version.py`，
-在构建前做，二进制内嵌的 `CARGO_PKG_VERSION` 也跟随）→ 三端构建 →
+在构建前做，二进制内嵌的 `CARGO_PKG_VERSION` 也跟随）→ 四端构建（Android /
+Linux / Windows / macOS，macOS 同一 zip 含 arm64 与 x86_64）→
 manifest.json 写入 tag 版本 → 产物命名 `ncm-api-rs-<平台>-<版本>.zip` →
-创建 GitHub Release 并上传三个 zip。
+创建 GitHub Release 并上传四个 zip → **自动更新并推送 KMP 插件仓库**
+`CPPlayer-Plugins-KMP` 的 `v2/index.json` 与旧 `index.json` 投影。
+
+Windows 上一键发版（改版本、提交、打 tag、推送，其余交给 CI）：
+
+```powershell
+pwsh -File scripts/release.ps1 -Version 1.3.8 -Message "支持 VIP 信息与 macOS"
+```
+
+推送 tag 后在 Actions 页面即可看到 `Build Module` 一次跑完构建、Release 与目录发布。
+自动更新插件仓库需要配置仓库 Secret `CATALOG_TOKEN`（对
+`Aurora-Nasa-1/CPPlayer-Plugins-KMP` 有写权限的 PAT）；未配置时该步会退化为
+`github.token`，跨仓库推送将被 GitHub 拒绝。
 
 也可直接调用打包脚本（例如只重新打包不重新编译）：
 
@@ -147,10 +166,13 @@ ncm-api-rs-android.zip
 
 ## CI
 
-`.github/workflows/build.yml` 在每次 push / PR 构建三端：
+`.github/workflows/build.yml` 在每次 push / PR 构建四端：
 
 - **Android**：`arm64-v8a` / `armeabi-v7a` / `x86_64`（一个 zip 装三个 ABI）
 - **Linux**：`x86_64-unknown-linux-gnu`
 - **Windows**：`x86_64-pc-windows-msvc`
+- **macOS**：`aarch64-apple-darwin` + `x86_64-apple-darwin`（一个 zip 装两个架构）
 
-产物作为 workflow artifact 上传；打 tag 时自动创建 Release 并附上三个 zip。
+产物作为 workflow artifact 上传；打 tag 时自动创建 Release 并附上四个 zip，
+随后 `publish-catalog` job 调用宿主仓库的 `scripts/publish-plugin.mjs`
+把版本与产物写进 `CPPlayer-Plugins-KMP` 并推送，实现一键发版。

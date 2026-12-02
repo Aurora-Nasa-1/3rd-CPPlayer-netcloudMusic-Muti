@@ -391,6 +391,177 @@ impl Failure {
     }
 }
 
+/// Extended sanitized failure payload emitted on wire envelope tag 2 when optional diagnostic fields are present.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Problem {
+    /// Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime.
+    pub category: String,
+    /// Sanitized human-readable explanation, not a credential or upstream response dump.
+    pub message: String,
+    /// Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired.
+    pub reason: Option<String>,
+    /// Optional sanitized message suitable for user-facing display; never include credentials or stack traces.
+    pub userMessage: Option<String>,
+    /// Optional short upstream error code for triage; never include secrets or full upstream payloads.
+    pub upstreamCode: Option<String>,
+    /// Optional hint indicating whether retrying the operation later may succeed; null means unknown.
+    pub retryable: Option<bool>,
+    /// Nonnegative retry backoff in milliseconds within JavaScript safe-integer bounds; null means unspecified.
+    pub retryAfterMs: Option<i64>,
+    /// Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport.
+    pub recoveryAction: Option<String>,
+}
+
+impl Problem {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.string(&self.category);
+        w.string(&self.message);
+        w.optional(self.reason.as_deref(), |w, s| w.string(s));
+        w.optional(self.userMessage.as_deref(), |w, s| w.string(s));
+        w.optional(self.upstreamCode.as_deref(), |w, s| w.string(s));
+        w.optional(self.retryable.as_ref(), |w, &v| w.bool(v));
+        w.optional(self.retryAfterMs.as_ref(), |w, &v| w.long(v));
+        w.optional(self.recoveryAction.as_deref(), |w, s| w.string(s));
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            category: r.string()?,
+            message: r.string()?,
+            reason: r.optional(|r| r.string())?,
+            userMessage: r.optional(|r| r.string())?,
+            upstreamCode: r.optional(|r| r.string())?,
+            retryable: r.optional(|r| r.bool())?,
+            retryAfterMs: r.optional(|r| r.long())?,
+            recoveryAction: r.optional(|r| r.string())?,
+        })
+    }
+}
+
+/// One sanitized non-secret key-value diagnostic metadata entry.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct DiagnosticEntry {
+    /// Non-blank diagnostic metadata key, at most 128 characters.
+    pub key: String,
+    /// Sanitized diagnostic metadata value, at most 4096 characters; never include secrets.
+    pub value: String,
+}
+
+impl DiagnosticEntry {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.string(&self.key);
+        w.string(&self.value);
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            key: r.string()?,
+            value: r.string()?,
+        })
+    }
+}
+
+/// One sanitized warning, error or informational diagnostic issue reported by the provider.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct DiagnosticIssue {
+    /// Stable non-blank issue identifier scoped to the provider, at most 1024 characters.
+    pub id: String,
+    /// info, warning or error.
+    pub severity: String,
+    /// Failure category associated with this issue, such as Authentication, Network, Runtime or InvalidResponse.
+    pub category: String,
+    /// Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired.
+    pub reason: Option<String>,
+    /// Sanitized human-readable explanation, not a credential or upstream response dump.
+    pub message: String,
+    /// Optional sanitized message suitable for user-facing display; never include credentials or stack traces.
+    pub userMessage: Option<String>,
+    /// Optional short upstream error code for triage; never include secrets or full upstream payloads.
+    pub upstreamCode: Option<String>,
+    /// Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport.
+    pub recoveryAction: Option<String>,
+    /// Up to 500 capability identifiers impacted by this issue.
+    pub affectedCapabilities: Vec<String>,
+}
+
+impl DiagnosticIssue {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.string(&self.id);
+        w.string(&self.severity);
+        w.string(&self.category);
+        w.optional(self.reason.as_deref(), |w, s| w.string(s));
+        w.string(&self.message);
+        w.optional(self.userMessage.as_deref(), |w, s| w.string(s));
+        w.optional(self.upstreamCode.as_deref(), |w, s| w.string(s));
+        w.optional(self.recoveryAction.as_deref(), |w, s| w.string(s));
+        w.list(&self.affectedCapabilities, |w, s| w.string(s));
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            id: r.string()?,
+            severity: r.string()?,
+            category: r.string()?,
+            reason: r.optional(|r| r.string())?,
+            message: r.string()?,
+            userMessage: r.optional(|r| r.string())?,
+            upstreamCode: r.optional(|r| r.string())?,
+            recoveryAction: r.optional(|r| r.string())?,
+            affectedCapabilities: r.list(|r| r.string())?,
+        })
+    }
+}
+
+/// Input for provider.diagnose controlling whether active upstream probes may run.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct DiagnoseRequest {
+    /// When true, the provider may perform lightweight upstream checks in addition to local inspection.
+    pub probeUpstream: bool,
+}
+
+impl DiagnoseRequest {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.bool(self.probeUpstream);
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            probeUpstream: r.bool()?,
+        })
+    }
+}
+
+/// Self-check result containing overall status, actionable issues and sanitized metadata.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ProviderDiagnostics {
+    /// Overall diagnostic health: ok, degraded, error or unknown.
+    pub status: String,
+    /// Optional short sanitized diagnostic summary; never include credentials or cookies.
+    pub summary: Option<String>,
+    /// Ordered list of sanitized diagnostic issues.
+    pub issues: Vec<DiagnosticIssue>,
+    /// Sanitized key-value diagnostic metadata entries; never include secrets or raw credentials.
+    pub metadata: Vec<DiagnosticEntry>,
+}
+
+impl ProviderDiagnostics {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.string(&self.status);
+        w.optional(self.summary.as_deref(), |w, s| w.string(s));
+        w.list(&self.issues, |w, item| item.write(w));
+        w.list(&self.metadata, |w, item| item.write(w));
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            status: r.string()?,
+            summary: r.optional(|r| r.string())?,
+            issues: r.list(|r| DiagnosticIssue::read(r))?,
+            metadata: r.list(|r| DiagnosticEntry::read(r))?,
+        })
+    }
+}
+
 /// One batch input's result; exactly one of track or failure is present.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TrackOutcome {
@@ -1552,17 +1723,21 @@ impl ScrobbleRequest {
     }
 }
 
-/// Current login state without mutating the session's credential snapshot.
+/// Current login state without mutating the session's credential snapshot, plus optional account type and membership expiration metadata. A supplied credential can be expired or rejected.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct AccountSession {
-    /// Whether the immutable account session is authenticated.
+    /// Whether the provider confirms the current session is authenticated. Do not infer validity from the presence of a credential.
     pub loggedIn: bool,
-    /// Opaque provider-local user identity, not the host account-slot key.
+    /// Non-blank provider-local user identity when loggedIn is true; distinct from the host account-slot key.
     pub userId: Option<String>,
     /// Public display nickname.
     pub nickname: Option<String>,
     /// Optional avatar image URL.
     pub avatarUrl: Option<String>,
+    /// Optional non-blank provider-defined account tier or membership label (e.g., VIP, SVIP, Free), at most 128 characters; null means unknown or unspecified.
+    pub accountType: Option<String>,
+    /// Optional Unix epoch milliseconds when the account tier or membership expires, 0..9007199254740991; null means unknown, non-expiring or not applicable.
+    pub expiresAtEpochMs: Option<i64>,
 }
 
 impl AccountSession {
@@ -1571,6 +1746,8 @@ impl AccountSession {
         w.optional(self.userId.as_deref(), |w, s| w.string(s));
         w.optional(self.nickname.as_deref(), |w, s| w.string(s));
         w.optional(self.avatarUrl.as_deref(), |w, s| w.string(s));
+        w.optional(self.accountType.as_deref(), |w, s| w.string(s));
+        w.optional(self.expiresAtEpochMs.as_ref(), |w, &v| w.long(v));
     }
 
     pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
@@ -1579,6 +1756,8 @@ impl AccountSession {
             userId: r.optional(|r| r.string())?,
             nickname: r.optional(|r| r.string())?,
             avatarUrl: r.optional(|r| r.string())?,
+            accountType: r.optional(|r| r.string())?,
+            expiresAtEpochMs: r.optional(|r| r.long())?,
         })
     }
 }
@@ -1705,14 +1884,14 @@ impl AuthActionRequest {
     }
 }
 
-/// Authentication result/challenge. The host owns credential storage and session replacement.
+/// Result of one authentication action. A successful step (such as captcha.send) does not necessarily complete login.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct AuthActionResult {
-    /// Explicit mutation/authentication acknowledgement; false is not an empty successful data page.
+    /// Whether this action succeeded. Completed login also requires challenge=false and a non-blank credential.
     pub success: bool,
     /// Provider authentication status code when known.
     pub code: Option<i32>,
-    /// Provider authentication/check status code when known.
+    /// Authentication step status. For QR checks, use 800 expired, 801 waiting, 802 scanned, or 803 completed.
     pub status: Option<i32>,
     /// Operation-specific storage/authentication key.
     pub key: Option<String>,
@@ -1720,11 +1899,11 @@ pub struct AuthActionResult {
     pub url: Option<String>,
     /// Authentication captcha image payload, not an upload transport.
     pub imageBase64: Option<String>,
-    /// New authentication credential for host storage; never copy into resource headers implicitly.
+    /// Provider credential on final login, or a temporary challenge credential on captcha.image. Never log or forward it to media resources.
     pub cookie: Option<String>,
     /// Verification page URL.
     pub verifyUrl: Option<String>,
-    /// Whether an additional authentication challenge is required.
+    /// Whether an additional verification step is required before login completes.
     pub challenge: bool,
     /// Sanitized human-readable explanation, not a credential or upstream response dump.
     pub message: Option<String>,

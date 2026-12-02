@@ -191,7 +191,7 @@ const handlerMap = {
 };
 
 // These contract operations are not implemented by this provider.
-const unsupported = ["resolveDrm", "exchangeLicense"];
+const unsupported = ["resolveDrm", "exchangeLicense", "diagnose"];
 const unsupportedCapabilities = unsupported.map(name => schema.operations[name].capability);
 
 // Check completeness

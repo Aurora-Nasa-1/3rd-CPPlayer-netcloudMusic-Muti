@@ -103,7 +103,7 @@ impl NeteaseSdkProvider {
             tags::CAPABILITIES => {
                 let caps = Capabilities {
                     supported: all_capabilities().into_iter()
-                        .filter(|cap| !["tracks.resolveDrm", "tracks.exchangeLicense"].contains(cap))
+                        .filter(|cap| !["tracks.resolveDrm", "tracks.exchangeLicense", "provider.diagnose"].contains(cap))
                         .map(String::from).collect(),
                 };
                 let mut w = WireWriter::new();

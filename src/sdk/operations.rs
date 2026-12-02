@@ -176,6 +176,7 @@ pub mod tags {
     pub const EXCHANGELICENSE: i32 = 169;
     pub const SEARCHEVENTS: i32 = 171;
     pub const PUBLISHEVENT: i32 = 172;
+    pub const DIAGNOSE: i32 = 173;
 }
 
 pub mod capabilities {
@@ -346,6 +347,7 @@ pub mod capabilities {
     pub const EXCHANGELICENSE: &str = "tracks.exchangeLicense";
     pub const SEARCHEVENTS: &str = "social.events.search";
     pub const PUBLISHEVENT: &str = "social.events.publish";
+    pub const DIAGNOSE: &str = "provider.diagnose";
 }
 
 /// Returns all capabilities supported by this SDK version.
@@ -518,5 +520,6 @@ pub fn all_capabilities() -> Vec<&'static str> {
         capabilities::EXCHANGELICENSE,
         capabilities::SEARCHEVENTS,
         capabilities::PUBLISHEVENT,
+        capabilities::DIAGNOSE,
     ]
 }

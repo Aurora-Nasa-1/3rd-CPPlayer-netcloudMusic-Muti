@@ -226,6 +226,38 @@ pub async fn get_user_albums(
     })
 }
 
+/// Map the NetEase VIP info payload to the host's `accountType` / `expiresAtEpochMs`.
+///
+/// The upstream field names follow `vip_info_v2` (`redVipLevel` / `vipLevel` /
+/// `vipType`, `redVipExpireTime` / `expireTime` in epoch milliseconds).  Any unknown
+/// or malformed payload degrades to `(None, None)` so the basic account session keeps
+/// working even when the VIP endpoint is unavailable.
+fn parse_vip_info(data: &serde_json::Value) -> (Option<String>, Option<i64>) {
+    let red_level = data["redVipLevel"].as_i64().unwrap_or(0);
+    let vip_level = data["vipLevel"].as_i64().unwrap_or(0);
+    let vip_type = data["vipType"].as_i64().unwrap_or(0);
+    let red_expire = data["redVipExpireTime"].as_i64().filter(|v| *v > 0);
+    let expire = data["expireTime"].as_i64().filter(|v| *v > 0);
+
+    // 没有任何会员字段 = 上游返回了未知结构，宁可不填也不要误标成 Free。
+    let has_vip_fields = data.get("vipLevel").is_some()
+        || data.get("redVipLevel").is_some()
+        || data.get("vipType").is_some();
+    if !has_vip_fields {
+        return (None, None);
+    }
+    if red_level <= 0 && vip_level <= 0 && vip_type <= 0 {
+        return (Some("Free".to_string()), None);
+    }
+    let tier = if red_level > 0 { "SVIP" } else { "VIP" };
+    let expires = match (red_expire, expire) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) | (None, Some(a)) => Some(a),
+        (None, None) => None,
+    };
+    (Some(tier.to_string()), expires)
+}
+
 pub async fn get_current_account(
     client: &ApiClient,
     _req: Bytes,
@@ -238,11 +270,30 @@ pub async fn get_current_account(
 
     if res.body["profile"].is_object() {
         let p = &res.body["profile"];
+        let user_id = p["userId"].as_i64().map(|n| n.to_string());
+
+        // VIP 信息是附加展示数据，失败不影响登录态判定。
+        let (account_type, expires_at_epoch_ms) = match user_id.as_deref() {
+            Some(uid) if !uid.is_empty() => {
+                let mut vip_q = Query::new();
+                vip_q.params.insert("uid".to_string(), uid.to_string());
+                match client.vip_info_v2(&vip_q).await {
+                    Ok(vip) if vip.body["code"].as_i64().unwrap_or(0) == 200 => {
+                        parse_vip_info(&vip.body["data"])
+                    }
+                    _ => (None, None),
+                }
+            }
+            _ => (None, None),
+        };
+
         Ok(AccountSession {
             loggedIn: true,
-            userId: p["userId"].as_i64().map(|n| n.to_string()),
+            userId: user_id,
             nickname: p["nickname"].as_str().map(String::from),
             avatarUrl: p["avatarUrl"].as_str().map(String::from),
+            accountType: account_type,
+            expiresAtEpochMs: expires_at_epoch_ms,
         })
     } else {
         Ok(AccountSession {
@@ -250,6 +301,8 @@ pub async fn get_current_account(
             userId: None,
             nickname: None,
             avatarUrl: None,
+            accountType: None,
+            expiresAtEpochMs: None,
         })
     }
 }
@@ -1098,5 +1151,55 @@ mod phone_auth_tests {
         assert!(!bad_password.success);
         assert!(!bad_password.challenge);
         assert_eq!(bad_password.message.as_deref(), Some("账号或密码错误"));
+    }
+}
+
+#[cfg(test)]
+mod vip_info_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn vip_info_maps_tier_and_max_expiry() {
+        let (tier, expiry) = parse_vip_info(&json!({
+            "vipLevel": 3,
+            "redVipLevel": 0,
+            "vipType": 1,
+            "expireTime": 1767225600000i64,
+            "redVipExpireTime": 0
+        }));
+        assert_eq!(tier.as_deref(), Some("VIP"));
+        assert_eq!(expiry, Some(1767225600000));
+
+        let (tier, expiry) = parse_vip_info(&json!({
+            "vipLevel": 0,
+            "redVipLevel": 5,
+            "expireTime": 1767225600000i64,
+            "redVipExpireTime": 1798761600000i64
+        }));
+        assert_eq!(tier.as_deref(), Some("SVIP"));
+        assert_eq!(expiry, Some(1798761600000));
+    }
+
+    #[test]
+    fn vip_info_degrades_for_unknown_payload() {
+        let (tier, expiry) = parse_vip_info(&json!({ "code": 200, "message": "ok" }));
+        assert_eq!(tier, None);
+        assert_eq!(expiry, None);
+
+        let (tier, expiry) = parse_vip_info(&json!({
+            "vipLevel": 0,
+            "redVipLevel": 0,
+            "vipType": 0
+        }));
+        assert_eq!(tier.as_deref(), Some("Free"));
+        assert_eq!(expiry, None);
+
+        let (tier, expiry) = parse_vip_info(&json!({
+            "vipLevel": 1,
+            "expireTime": "not-a-number"
+        }));
+        assert_eq!(tier.as_deref(), Some("VIP"));
+        assert_eq!(expiry, None);
     }
 }

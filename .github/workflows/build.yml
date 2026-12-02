@@ -1,9 +1,10 @@
 name: Build Module
 
-# 三端构建矩阵：
+# 四端构建矩阵：
 #   android -> arm64-v8a / armeabi-v7a / x86_64（一个 zip 装三个 ABI）
 #   linux   -> x86_64-unknown-linux-gnu
 #   windows -> x86_64-pc-windows-msvc
+#   macos   -> aarch64-apple-darwin + x86_64-apple-darwin（一个 zip 装两个架构）
 # 产物都是可直接导入 CPPlayer 的模块 zip。
 
 on:
@@ -182,10 +183,58 @@ jobs:
           path: target/ncm-api-rs-*.zip
           if-no-files-found: error
 
+  macos:
+    name: macOS (arm64 + x86_64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # tag 构建：Cargo.toml 自动同步成 tag 版本（须在 Build 前，见 android job 注释）
+      - name: Sync version with tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python3 scripts/set_cargo_version.py "${GITHUB_REF_NAME#v}"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+
+      - name: Build (aarch64 + x86_64)
+        run: |
+          cargo build --release --features jni --target aarch64-apple-darwin
+          cargo build --release --features jni --target x86_64-apple-darwin
+
+      - name: Package module
+        run: |
+          EXTRA=()
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            V="${GITHUB_REF_NAME#v}"
+            EXTRA=(--expected-version "$V" --version "$V" --out "target/ncm-api-rs-macos-$V.zip")
+          fi
+          python3 scripts/package_module.py --platform macos "${EXTRA[@]}" \
+            --lib arm64=target/aarch64-apple-darwin/release/libncm_api_rs.dylib \
+            --lib x86_64=target/x86_64-apple-darwin/release/libncm_api_rs.dylib
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ncm-api-rs-macos
+          path: target/ncm-api-rs-*.zip
+          if-no-files-found: error
+
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [android, linux, windows]
+    needs: [android, linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -200,3 +249,60 @@ jobs:
         with:
           files: dist/*.zip
           generate_release_notes: true
+
+  # 一键发版的最后一环：tag 触发四端构建 + GitHub Release 后，
+  # 自动把版本与全部平台产物写进 CPPlayer-Plugins-KMP 的 v2/index.json
+  # 与旧 index.json 投影，并推送到插件仓库（不需要人工改目录）。
+  publish-catalog:
+    name: Publish to KMP catalog
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checkout host tools (publish-plugin.mjs)
+        uses: actions/checkout@v4
+        with:
+          repository: Aurora-Nasa-1/CPPlayer-KMP
+          path: host
+          fetch-depth: 1
+
+      - name: Checkout plugin catalog
+        uses: actions/checkout@v4
+        with:
+          repository: Aurora-Nasa-1/CPPlayer-Plugins-KMP
+          path: catalog
+          token: ${{ secrets.CATALOG_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Publish catalog entry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          CHANGELOG="$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | head -c 2000)"
+          if [ -z "$CHANGELOG" ]; then
+            CHANGELOG="$(git log -1 --format='%s')"
+          fi
+          node host/scripts/publish-plugin.mjs \
+            --config publish.json \
+            --version "$V" \
+            --changelog "$CHANGELOG" \
+            --artifact "windows,x64,native,dist/ncm-api-rs-windows-$V.zip,ncm-api-rs-windows-$V.zip" \
+            --artifact "linux,x64,native,dist/ncm-api-rs-linux-$V.zip,ncm-api-rs-linux-$V.zip" \
+            --artifact "macos,arm64,native,dist/ncm-api-rs-macos-$V.zip,ncm-api-rs-macos-$V.zip" \
+            --artifact "macos,x64,native,dist/ncm-api-rs-macos-$V.zip,ncm-api-rs-macos-$V.zip" \
+            --artifact "android,arm64,native,dist/ncm-api-rs-android-$V.zip,ncm-api-rs-android-$V.zip" \
+            --artifact "android,armv7,native,dist/ncm-api-rs-android-$V.zip,ncm-api-rs-android-$V.zip" \
+            --artifact "android,x64,native,dist/ncm-api-rs-android-$V.zip,ncm-api-rs-android-$V.zip" \
+            --push --json
