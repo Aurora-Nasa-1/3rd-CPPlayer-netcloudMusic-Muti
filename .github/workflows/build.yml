@@ -285,6 +285,13 @@ jobs:
         with:
           node-version: '20'
 
+      # publish-plugin.mjs 会在 catalog 仓库里执行 git commit；CI runner 没有全局
+      # user.name/user.email，不配置会报 "empty ident name not allowed"。
+      - name: Configure git identity for catalog commit
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       - name: Publish catalog entry
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
