@@ -353,6 +353,25 @@ pub fn parse_track(song: &Value) -> Track {
     }
 }
 
+/// 读取歌手对象里第一个非空图片地址，并统一升级为 HTTPS。
+///
+/// 不同接口暴露的头像字段并不一致：搜索/歌手分类/`v1/artist` 用 `picUrl` 与
+/// `img1v1Url`，而 `/api/artist/head/info/get`（歌手详情）只返回 `avatar`
+/// 与 `cover`。旧接口给出的还是 `http://` 明文地址，Android 等平台默认禁止
+/// 明文流量，直接透传会让头像一直加载失败，因此这里一并升级到 `https://`。
+fn artist_image_url(ar: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        ar[*key]
+            .as_str()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(|url| match url.strip_prefix("http://") {
+                Some(rest) => format!("https://{rest}"),
+                None => url.to_string(),
+            })
+    })
+}
+
 pub fn parse_catalog_artist(ar: &Value) -> CatalogArtist {
     let id = ar["id"]
         .as_i64()
@@ -362,10 +381,8 @@ pub fn parse_catalog_artist(ar: &Value) -> CatalogArtist {
 
     let name = ar["name"].as_str().unwrap_or_default().to_string();
 
-    let avatar_url = ar["picUrl"]
-        .as_str()
-        .or_else(|| ar["img1v1Url"].as_str())
-        .map(String::from);
+    // 详情接口（avatar/cover）在前，列表接口（picUrl/img1v1Url）兜底。
+    let avatar_url = artist_image_url(ar, &["avatar", "picUrl", "img1v1Url", "cover"]);
 
     let description = ar["briefDesc"]
         .as_str()
@@ -684,5 +701,66 @@ pub fn parse_banner(b: &Value) -> Banner {
             .map(|n| n.to_string())
             .or_else(|| b["targetId"].as_str().map(String::from))
             .unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// `/api/artist/head/info/get` 只返回 avatar/cover，且是明文 http。
+    #[test]
+    fn catalog_artist_reads_avatar_from_artist_detail_payload() {
+        let artist = parse_catalog_artist(&json!({
+            "id": 6452,
+            "name": "周杰伦",
+            "avatar": "http://p4.music.126.net/avatar==/109951169164936940.jpg",
+            "cover": "http://p3.music.126.net/cover==/109951169164936450.jpg",
+            "briefDesc": "bio",
+            "albumSize": 49,
+            "musicSize": 591,
+            "alias": ["Jay Chou"]
+        }));
+
+        assert_eq!(artist.id, "6452");
+        assert_eq!(
+            artist.avatarUrl.as_deref(),
+            Some("https://p4.music.126.net/avatar==/109951169164936940.jpg")
+        );
+        assert_eq!(artist.description.as_deref(), Some("bio"));
+        assert_eq!(artist.albumCount, Some(49));
+        assert_eq!(artist.trackCount, Some(591));
+    }
+
+    /// 列表/搜索接口仍然使用 picUrl，且已经带 https。
+    #[test]
+    fn catalog_artist_reads_pic_url_from_list_payload() {
+        let artist = parse_catalog_artist(&json!({
+            "id": "3685",
+            "name": "林宥嘉",
+            "picUrl": "https://p3.music.126.net/pic==/1.jpg",
+            "img1v1Url": "https://p4.music.126.net/img==/2.jpg"
+        }));
+
+        assert_eq!(
+            artist.avatarUrl.as_deref(),
+            Some("https://p3.music.126.net/pic==/1.jpg")
+        );
+    }
+
+    #[test]
+    fn catalog_artist_falls_back_to_cover_and_skips_blank_fields() {
+        let artist = parse_catalog_artist(&json!({
+            "id": 1,
+            "name": "A",
+            "avatar": "   ",
+            "cover": "http://p3.music.126.net/cover==/3.jpg"
+        }));
+
+        assert_eq!(
+            artist.avatarUrl.as_deref(),
+            Some("https://p3.music.126.net/cover==/3.jpg")
+        );
     }
 }
