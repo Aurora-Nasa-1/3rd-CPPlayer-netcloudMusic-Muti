@@ -214,6 +214,17 @@ def main() -> int:
                 dst.write(src.read())
             print(f"  + {entry_point}  ({size} bytes)")
 
+    icon_rel = "assets/icon.svg"
+    icon_src = os.path.join(root, "assets", "icon.svg")
+    if not os.path.isfile(icon_src):
+        die(f"找不到插件图标: {icon_src}")
+    icon_dest = os.path.join(staging, "assets", "icon.svg")
+    os.makedirs(os.path.dirname(icon_dest), exist_ok=True)
+    with open(icon_src, "rb") as src, open(icon_dest, "wb") as dst:
+        icon_bytes = src.read()
+        dst.write(icon_bytes)
+    print(f"  + {icon_rel}  ({len(icon_bytes)} bytes)")
+
     version = args.version or read_crate_version(root)
     manifest = {
         "id": args.module_id,
@@ -227,6 +238,7 @@ def main() -> int:
         "entryPoint": entry_point,
         "supportedAbis": abis,
         "defaultCountryCode": "86",
+        "icon": "assets/icon.svg",
         "sdkOrigins": [
             "https://music.163.com",
             "https://interface.music.163.com",

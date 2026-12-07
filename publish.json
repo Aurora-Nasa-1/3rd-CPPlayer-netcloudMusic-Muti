@@ -6,6 +6,7 @@
   "repositoryName": "CPPlayer Official Plugins",
   "releaseRepo": "Aurora-Nasa-1/3rd-CPPlayer-netcloudMusic-Muti",
   "tag": "v{version}",
+  "icon": "https://raw.githubusercontent.com/Aurora-Nasa-1/3rd-CPPlayer-netcloudMusic-Muti/codex/netease-api-recovery/assets/icon.svg",
   "artifacts": [
     { "platform": "windows", "arch": "x64", "runtime": "native", "path": "dist/ncm-api-rs-windows.zip" },
     { "platform": "linux", "arch": "x64", "runtime": "native", "path": "dist/ncm-api-rs-linux.zip" },
