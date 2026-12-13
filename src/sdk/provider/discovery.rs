@@ -509,6 +509,7 @@ mod tests {
                 durationMs: 1000,
                 album: None,
                 coverUrl: None,
+                albumId: None,
             })
             .collect();
         let limit = 30;
@@ -537,6 +538,7 @@ mod tests {
                 durationMs: 1000,
                 album: None,
                 coverUrl: None,
+                albumId: None,
             })
             .collect();
         items.truncate(req.limit.max(0) as usize);

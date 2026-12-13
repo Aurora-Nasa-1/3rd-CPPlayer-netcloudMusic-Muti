@@ -1,10 +1,26 @@
 import { writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import schema from "../../provider-contract/schema.mjs";
-import { operations as operationDocs, records as recordDocs, fields as fieldDocs, fieldOverrides } from "../../provider-contract/documentation.mjs";
+import { existsSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)));
+
+// 契约真源固定在 CPPlayer-KMP 仓库里。本仓库既可能被嵌在
+// CPPlayer-KMP/reference/netease-module-rust，也可能作为独立仓库放在其同级目录，
+// 所以按候选路径查找，而不是写死 ../../。
+const contractRoot = [
+  resolve(root, "../../provider-contract"),
+  resolve(root, "../CPPlayer-KMP/provider-contract"),
+  resolve(root, "provider-contract"),
+].find(dir => existsSync(resolve(dir, "schema.mjs")));
+if (!contractRoot) {
+  throw new Error(
+    "找不到 provider-contract/schema.mjs：请在 CPPlayer-KMP/reference/netease-module-rust 内运行，或把本仓库放在 CPPlayer-KMP 同级目录。",
+  );
+}
+const schema = (await import(pathToFileURL(resolve(contractRoot, "schema.mjs")).href)).default;
+const { operations: operationDocs, records: recordDocs, fields: fieldDocs, fieldOverrides } =
+  await import(pathToFileURL(resolve(contractRoot, "documentation.mjs")).href);
 
 function rustType(t) {
   if (t.endsWith("?")) {

@@ -79,6 +79,7 @@ async fn test_sdk_models_roundtrip() {
         album: Some("叶惠美".to_string()),
         coverUrl: Some("https://example.com/cover.jpg".to_string()),
         durationMs: 269000,
+        albumId: Some("18905".to_string()),
     };
     let page = TrackPage {
         items: vec![track],

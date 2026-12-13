@@ -152,6 +152,10 @@ if ($hasPython) {
     New-Item -ItemType Directory -Path $libDir -Force | Out-Null
     Copy-Item $Dll "$libDir/ncm_api_rs.dll" -Force
     Copy-Item $Dll "$staging/ncm_api_rs.dll" -Force
+    # manifest 里的 icon 指向 assets/icon.svg，漏拷资源目录会让插件在列表里没有图标。
+    if (Test-Path "assets") {
+        Copy-Item "assets" "$staging/assets" -Recurse -Force
+    }
     # 版本以 Cargo.toml 为唯一真相源，避免回退分支与真实包版本漂移。
     $crateVersion = (Select-String -Path "Cargo.toml" -Pattern '^\s*version\s*=\s*"([^"]+)"' |
         Select-Object -First 1).Matches.Groups[1].Value
@@ -164,7 +168,10 @@ if ($hasPython) {
         # 会在类型阶段明确拒绝，而不是把 SDK 包当旧 JNI Provider 静默加载。
         type = "native"
         contract = "kmp-sdk-v1"
+        # 契约修订 2：Track 尾部追加 albumId，本包按 7 字段编码。
+        contractRevision = 2
         entryPoint = "ncm_api_rs.dll"
+        icon = "assets/icon.svg"
         supportedAbis = @("x86_64")
         defaultCountryCode = "86"
         sdkOrigins = @("https://music.163.com", "https://interface.music.163.com", "https://interface3.music.163.com", "https://interfacepc.music.163.com")

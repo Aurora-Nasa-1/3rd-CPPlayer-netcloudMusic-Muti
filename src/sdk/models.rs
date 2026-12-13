@@ -42,6 +42,8 @@ pub struct Track {
     pub album: Option<String>,
     /// Optional cover image URL.
     pub coverUrl: Option<String>,
+    /// Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId.
+    pub albumId: Option<String>,
 }
 
 impl Track {
@@ -52,6 +54,7 @@ impl Track {
         w.long(self.durationMs);
         w.optional(self.album.as_deref(), |w, s| w.string(s));
         w.optional(self.coverUrl.as_deref(), |w, s| w.string(s));
+        w.optional(self.albumId.as_deref(), |w, s| w.string(s));
     }
 
     pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
@@ -62,6 +65,7 @@ impl Track {
             durationMs: r.long()?,
             album: r.optional(|r| r.string())?,
             coverUrl: r.optional(|r| r.string())?,
+            albumId: r.optional(|r| r.string())?,
         })
     }
 }
@@ -371,7 +375,7 @@ impl LicenseResponse {
 /// Sanitized, categorized business failure; never include credentials or private request bodies.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Failure {
-    /// Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime.
+    /// Canonical failure category drawn from FailureCategory.
     pub category: String,
     /// Sanitized human-readable explanation, not a credential or upstream response dump.
     pub message: String,
@@ -394,11 +398,11 @@ impl Failure {
 /// Extended sanitized failure payload emitted on wire envelope tag 2 when optional diagnostic fields are present.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Problem {
-    /// Unsupported, NotFound, Authentication, Network, RateLimit, Timeout, InvalidResponse or Runtime.
+    /// Canonical failure category drawn from FailureCategory; it must equal Failure.category on the same provider failure.
     pub category: String,
     /// Sanitized human-readable explanation, not a credential or upstream response dump.
     pub message: String,
-    /// Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired.
+    /// Optional machine-readable failure sub-reason drawn from FailureReason.
     pub reason: Option<String>,
     /// Optional sanitized message suitable for user-facing display; never include credentials or stack traces.
     pub userMessage: Option<String>,
@@ -408,7 +412,7 @@ pub struct Problem {
     pub retryable: Option<bool>,
     /// Nonnegative retry backoff in milliseconds within JavaScript safe-integer bounds; null means unspecified.
     pub retryAfterMs: Option<i64>,
-    /// Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport.
+    /// Optional recovery action hint drawn from RecoveryAction.
     pub recoveryAction: Option<String>,
 }
 
@@ -468,9 +472,9 @@ pub struct DiagnosticIssue {
     pub id: String,
     /// info, warning or error.
     pub severity: String,
-    /// Failure category associated with this issue, such as Authentication, Network, Runtime or InvalidResponse.
+    /// Failure category associated with this issue, drawn from FailureCategory.
     pub category: String,
-    /// Optional machine-readable failure sub-reason, such as credentialExpired, httpStatus, geoBlocked, signatureFailed, captchaRequired, copyrightRestricted or vipRequired.
+    /// Optional machine-readable failure sub-reason drawn from FailureReason.
     pub reason: Option<String>,
     /// Sanitized human-readable explanation, not a credential or upstream response dump.
     pub message: String,
@@ -478,7 +482,7 @@ pub struct DiagnosticIssue {
     pub userMessage: Option<String>,
     /// Optional short upstream error code for triage; never include secrets or full upstream payloads.
     pub upstreamCode: Option<String>,
-    /// Optional recovery action hint: none, retry, reauth, checkNetwork, updateProvider, switchQuality or contactSupport.
+    /// Optional recovery action hint drawn from RecoveryAction.
     pub recoveryAction: Option<String>,
     /// Up to 500 capability identifiers impacted by this issue.
     pub affectedCapabilities: Vec<String>,

@@ -343,6 +343,13 @@ pub fn parse_track(song: &Value) -> Track {
         .or_else(|| song["album"]["picUrl"].as_str())
         .map(String::from);
 
+    // 契约修订 2 追加的可选字段：上游给的是专辑裸 ID，宿主用它打开专辑页。
+    // 取不到就是 None，宿主回落到「不可跳转」，不影响播放。
+    let album_id = song["al"]["id"]
+        .as_i64()
+        .map(|n| n.to_string())
+        .or_else(|| song["album"]["id"].as_i64().map(|n| n.to_string()));
+
     Track {
         id,
         title,
@@ -350,6 +357,7 @@ pub fn parse_track(song: &Value) -> Track {
         durationMs: duration_ms,
         album,
         coverUrl: cover_url,
+        albumId: album_id,
     }
 }
 
