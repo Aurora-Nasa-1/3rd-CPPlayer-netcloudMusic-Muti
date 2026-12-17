@@ -260,11 +260,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # 目录条目的更新说明取自 tag 注释（%(contents)）。默认 checkout 只拉当前
-      # ref、不拉 tag，导致 `git tag -l` 取不到注释而退化成 commit 标题。显式
-      # 拉取 tag，保证发布到插件仓库的 changelog 是发版说明而不是 "chore(release)"。
+      # ref、不拉 tag，导致 `git tag -l` 取不到注释而退化成 commit 标题。
+      # 不能用 fetch-tags: true：annotated tag 的 tag 事件会同时把 commit SHA 与
+      # refs/tags/vX.Y.Z 映射到同一 ref，git 报 "Cannot fetch both ..." 直接失败。
+      # 用 fetch-depth: 0 全量拉取历史与 tags，既能拿到 tag 注释又不会冲突。
       - uses: actions/checkout@v4
         with:
-          fetch-tags: true
+          fetch-depth: 0
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
