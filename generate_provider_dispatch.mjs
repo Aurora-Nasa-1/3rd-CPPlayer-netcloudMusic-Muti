@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import schema from "../../provider-contract/schema.mjs";
@@ -15,6 +15,9 @@ const handlerMap = {
   checkTrackAvailable: "tracks::check_track_available",
   getMediaQualities: "tracks::get_media_qualities",
   scrobble: "tracks::scrobble_track",
+  getStyleTags: "styles::get_style_tags",
+  getStyleTracks: "styles::get_style_tracks",
+  getTrackTags: "styles::get_track_tags",
 
   // playlists
   searchPlaylists: "playlists::search_playlists",
@@ -213,6 +216,7 @@ pub mod media;
 pub mod parsers;
 pub mod playlists;
 pub mod social;
+pub mod styles;
 pub mod tracks;
 pub mod uploads;
 
@@ -222,6 +226,7 @@ use crate::sdk::operations::{all_capabilities, tags};
 use crate::sdk::wire::{WireReader, WireWriter};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use tokio::sync::Notify;
 
 pub struct NeteaseSdkProvider {
     pub client: ApiClient,
@@ -229,6 +234,8 @@ pub struct NeteaseSdkProvider {
     pub account_id: String,
     pub credential: Option<String>,
     pub cancel_flag: Arc<AtomicBool>,
+    // 取消唤醒：cancel() 用它立即打断在途的 select!，而不是靠轮询。
+    cancel_notify: Arc<Notify>,
 }
 
 impl NeteaseSdkProvider {
@@ -254,11 +261,13 @@ impl NeteaseSdkProvider {
             account_id,
             credential,
             cancel_flag: Arc::new(AtomicBool::new(false)),
+            cancel_notify: Arc::new(Notify::new()),
         }
     }
 
     pub fn cancel(&self) {
         self.cancel_flag.store(true, Ordering::SeqCst);
+        self.cancel_notify.notify_waiters();
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -274,12 +283,17 @@ impl NeteaseSdkProvider {
         self.cancel_flag.store(false, Ordering::SeqCst);
         let _reset = CancelReset(self.cancel_flag.clone());
         let flag = self.cancel_flag.clone();
+        let notify = self.cancel_notify.clone();
         tokio::select! {
             biased;
             result = self.run_op(operation, in_bytes) => result,
             _ = async move {
-                while !flag.load(Ordering::SeqCst) {
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                loop {
+                    let notified = notify.notified();
+                    if flag.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    notified.await;
                 }
             } => Err(Failure {
                 category: "Timeout".to_string(),
@@ -358,5 +372,18 @@ impl Drop for CancelReset {
 }
 `;
 
-writeFileSync(resolve(root, "src/sdk/provider/mod.rs"), code, "utf8");
-console.log("src/sdk/provider/mod.rs written successfully.");
+// src/sdk/provider/mod.rs 曾经被整文件覆盖，丢过手写的 cancel_notify（取消唤醒
+// 静默失效）。现在模板已完整建模该状态，重新生成可逐字复现该文件，因此恢复直接
+// 写入，并加 --check：模板与文件的任何漂移都会显式失败，而不是悄悄丢代码。
+const target = resolve(root, "src/sdk/provider/mod.rs");
+if (process.argv.includes("--check")) {
+  const current = readFileSync(target, "utf8");
+  if (current !== code) {
+    console.error("src/sdk/provider/mod.rs is out of date; run node generate_provider_dispatch.mjs");
+    process.exit(1);
+  }
+  console.log("src/sdk/provider/mod.rs is up to date.");
+} else {
+  writeFileSync(target, code, "utf8");
+  console.log("src/sdk/provider/mod.rs written successfully.");
+}

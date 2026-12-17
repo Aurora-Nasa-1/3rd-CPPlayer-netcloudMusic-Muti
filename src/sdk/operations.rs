@@ -177,6 +177,9 @@ pub mod tags {
     pub const SEARCHEVENTS: i32 = 171;
     pub const PUBLISHEVENT: i32 = 172;
     pub const DIAGNOSE: i32 = 173;
+    pub const GETSTYLETAGS: i32 = 174;
+    pub const GETSTYLETRACKS: i32 = 175;
+    pub const GETTRACKTAGS: i32 = 176;
 }
 
 pub mod capabilities {
@@ -348,6 +351,9 @@ pub mod capabilities {
     pub const SEARCHEVENTS: &str = "social.events.search";
     pub const PUBLISHEVENT: &str = "social.events.publish";
     pub const DIAGNOSE: &str = "provider.diagnose";
+    pub const GETSTYLETAGS: &str = "styles.tags";
+    pub const GETSTYLETRACKS: &str = "styles.tracks";
+    pub const GETTRACKTAGS: &str = "tracks.tags";
 }
 
 /// Returns all capabilities supported by this SDK version.
@@ -521,5 +527,8 @@ pub fn all_capabilities() -> Vec<&'static str> {
         capabilities::SEARCHEVENTS,
         capabilities::PUBLISHEVENT,
         capabilities::DIAGNOSE,
+        capabilities::GETSTYLETAGS,
+        capabilities::GETSTYLETRACKS,
+        capabilities::GETTRACKTAGS,
     ]
 }

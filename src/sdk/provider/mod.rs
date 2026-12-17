@@ -9,6 +9,7 @@ pub mod media;
 pub mod parsers;
 pub mod playlists;
 pub mod social;
+pub mod styles;
 pub mod tracks;
 pub mod uploads;
 
@@ -26,6 +27,7 @@ pub struct NeteaseSdkProvider {
     pub account_id: String,
     pub credential: Option<String>,
     pub cancel_flag: Arc<AtomicBool>,
+    // 取消唤醒：cancel() 用它立即打断在途的 select!，而不是靠轮询。
     cancel_notify: Arc<Notify>,
 }
 
@@ -206,6 +208,36 @@ impl NeteaseSdkProvider {
                     message: format!("Wire decode error: {}", e),
                 })?;
                 let res = tracks::scrobble_track(&self.client, req).await?;
+                let mut w = WireWriter::new();
+                res.write(&mut w);
+                Ok(w.finish())
+            }
+            tags::GETSTYLETAGS => {
+                let req = Bytes::read(&mut r).map_err(|e| Failure {
+                    category: "Runtime".to_string(),
+                    message: format!("Wire decode error: {}", e),
+                })?;
+                let res = styles::get_style_tags(&self.client, req).await?;
+                let mut w = WireWriter::new();
+                res.write(&mut w);
+                Ok(w.finish())
+            }
+            tags::GETSTYLETRACKS => {
+                let req = StyleTracksRequest::read(&mut r).map_err(|e| Failure {
+                    category: "Runtime".to_string(),
+                    message: format!("Wire decode error: {}", e),
+                })?;
+                let res = styles::get_style_tracks(&self.client, req).await?;
+                let mut w = WireWriter::new();
+                res.write(&mut w);
+                Ok(w.finish())
+            }
+            tags::GETTRACKTAGS => {
+                let req = IdRequest::read(&mut r).map_err(|e| Failure {
+                    category: "Runtime".to_string(),
+                    message: format!("Wire decode error: {}", e),
+                })?;
+                let res = styles::get_track_tags(&self.client, req).await?;
                 let mut w = WireWriter::new();
                 res.write(&mut w);
                 Ok(w.finish())
