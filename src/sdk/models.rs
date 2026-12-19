@@ -5172,6 +5172,60 @@ impl TrackTags {
     }
 }
 
+/// Scene-aware dislike feedback request distinguishing daily recommendation dismissals from personal FM trash actions.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct DislikeFeedbackRequest {
+    /// Provider-local track ID to mark as disliked.
+    pub id: String,
+    /// Recommendation scene identifier: daily, personal_fm, or general.
+    pub scene: String,
+    /// Optional playback time in seconds when the track was disliked.
+    pub playedSeconds: Option<i32>,
+}
+
+impl DislikeFeedbackRequest {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.string(&self.id);
+        w.string(&self.scene);
+        w.optional(self.playedSeconds.as_ref(), |w, &v| w.int(v));
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            id: r.string()?,
+            scene: r.string()?,
+            playedSeconds: r.optional(|r| r.int())?,
+        })
+    }
+}
+
+/// Outcome of a scene-aware dislike feedback action, including optional replacement tracks returned by upstream.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct DislikeFeedbackResult {
+    /// Whether the upstream provider accepted the dislike feedback.
+    pub success: bool,
+    /// Echoed provider-local track ID when available.
+    pub id: Option<String>,
+    /// Optional replacement tracks returned by upstream; empty when none are supplied.
+    pub replacementTracks: Vec<Track>,
+}
+
+impl DislikeFeedbackResult {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.bool(self.success);
+        w.optional(self.id.as_deref(), |w, s| w.string(s));
+        w.list(&self.replacementTracks, |w, item| item.write(w));
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            success: r.bool()?,
+            id: r.optional(|r| r.string())?,
+            replacementTracks: r.list(|r| Track::read(r))?,
+        })
+    }
+}
+
 #[cfg(test)]
 mod auth_action_request_wire_tests {
     use super::*;

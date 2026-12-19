@@ -1082,6 +1082,16 @@ impl NeteaseSdkProvider {
                 res.write(&mut w);
                 Ok(w.finish())
             }
+            tags::DISLIKERECOMMENDATION => {
+                let req = DislikeFeedbackRequest::read(&mut r).map_err(|e| Failure {
+                    category: "Runtime".to_string(),
+                    message: format!("Wire decode error: {}", e),
+                })?;
+                let res = accounts::dislike_recommendation(&self.client, req).await?;
+                let mut w = WireWriter::new();
+                res.write(&mut w);
+                Ok(w.finish())
+            }
             tags::GETCOMMENTS => {
                 let req = CommentPageRequest::read(&mut r).map_err(|e| Failure {
                     category: "Runtime".to_string(),

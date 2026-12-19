@@ -237,7 +237,7 @@ def main() -> int:
         "contract": "kmp-sdk-v1",
         # 契约修订 2 起 Track 尾部追加 albumId，本包按 7 字段编码。
         # 声明修订号后，低于该修订的宿主会明确拒绝，而不是解码出错误数据。
-        "contractRevision": 2,
+        "contractRevision": 3,
         "entryPoint": entry_point,
         "supportedAbis": abis,
         "defaultCountryCode": "86",

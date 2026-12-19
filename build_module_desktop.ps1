@@ -169,7 +169,7 @@ if ($hasPython) {
         type = "native"
         contract = "kmp-sdk-v1"
         # 契约修订 2：Track 尾部追加 albumId，本包按 7 字段编码。
-        contractRevision = 2
+        contractRevision = 3
         entryPoint = "ncm_api_rs.dll"
         icon = "assets/icon.svg"
         supportedAbis = @("x86_64")

@@ -180,6 +180,7 @@ pub mod tags {
     pub const GETSTYLETAGS: i32 = 174;
     pub const GETSTYLETRACKS: i32 = 175;
     pub const GETTRACKTAGS: i32 = 176;
+    pub const DISLIKERECOMMENDATION: i32 = 177;
 }
 
 pub mod capabilities {
@@ -354,6 +355,7 @@ pub mod capabilities {
     pub const GETSTYLETAGS: &str = "styles.tags";
     pub const GETSTYLETRACKS: &str = "styles.tracks";
     pub const GETTRACKTAGS: &str = "tracks.tags";
+    pub const DISLIKERECOMMENDATION: &str = "recommendations.dislike";
 }
 
 /// Returns all capabilities supported by this SDK version.
@@ -530,5 +532,6 @@ pub fn all_capabilities() -> Vec<&'static str> {
         capabilities::GETSTYLETAGS,
         capabilities::GETSTYLETRACKS,
         capabilities::GETTRACKTAGS,
+        capabilities::DISLIKERECOMMENDATION,
     ]
 }

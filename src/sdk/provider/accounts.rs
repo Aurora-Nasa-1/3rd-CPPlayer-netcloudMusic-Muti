@@ -1012,6 +1012,66 @@ pub async fn dislike_song(client: &ApiClient, req: IdRequest) -> Result<Mutation
     })
 }
 
+pub async fn dislike_recommendation(
+    client: &ApiClient,
+    req: DislikeFeedbackRequest,
+) -> Result<DislikeFeedbackResult, Failure> {
+    let scene = req.scene.trim().to_ascii_lowercase();
+    let mut q = Query::new();
+    q.params.insert("id".to_string(), req.id.clone());
+
+    if scene == "daily" || scene == "home_daily" || scene == "daily_recommend" {
+        let res = client.recommend_songs_dislike(&q).await.map_err(|e| Failure {
+            category: "Network".to_string(),
+            message: e.to_string(),
+        })?;
+        let code = res.body["code"].as_i64().unwrap_or(0);
+        let replacement_tracks = extract_replacement_tracks(&res.body);
+        return Ok(DislikeFeedbackResult {
+            success: code == 200,
+            id: Some(req.id),
+            replacementTracks: replacement_tracks,
+        });
+    }
+
+    let time_secs = req.playedSeconds.unwrap_or(25).max(0);
+    q.params.insert("time".to_string(), time_secs.to_string());
+    let res = client.fm_trash(&q).await.map_err(|e| Failure {
+        category: "Network".to_string(),
+        message: e.to_string(),
+    })?;
+    let code = res.body["code"].as_i64().unwrap_or(0);
+    Ok(DislikeFeedbackResult {
+        success: code == 200,
+        id: Some(req.id),
+        replacementTracks: Vec::new(),
+    })
+}
+
+fn extract_replacement_tracks(body: &serde_json::Value) -> Vec<Track> {
+    let data = &body["data"];
+    if let Some(arr) = data.as_array() {
+        return arr
+            .iter()
+            .filter(|item| item.is_object())
+            .map(parse_track)
+            .filter(|t| !t.id.is_empty() && !t.title.is_empty())
+            .collect();
+    }
+    if data.is_object() {
+        let candidate = if data.get("song").is_some_and(|v| v.is_object()) {
+            &data["song"]
+        } else {
+            data
+        };
+        let track = parse_track(candidate);
+        if !track.id.is_empty() && !track.title.is_empty() {
+            return vec![track];
+        }
+    }
+    Vec::new()
+}
+
 #[cfg(test)]
 mod phone_auth_tests {
     use super::*;
