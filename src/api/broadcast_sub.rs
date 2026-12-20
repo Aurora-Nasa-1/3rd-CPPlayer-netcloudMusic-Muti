@@ -9,11 +9,7 @@ impl ApiClient {
     /// 广播电台 - 收藏/取消收藏电台
     /// 对应 /broadcast/sub
     pub async fn broadcast_sub(&self, query: &Query) -> Result<ApiResponse> {
-        let cancel_collect = if query.get_or("t", "0") == "1" {
-            "false"
-        } else {
-            "true"
-        };
+        let cancel_collect = if query.toggle()? { "false" } else { "true" };
         let data = json!({
             "contentType": "BROADCAST",
             "contentId": query.get_or("id", ""),

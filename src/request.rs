@@ -4,7 +4,7 @@
 use crate::crypto;
 use crate::error::{NcmError, Result};
 use crate::util::config::*;
-use crate::util::cookie::{cookie_obj_to_string, cookie_to_json};
+use crate::util::cookie::{cookie_obj_to_string, cookie_to_json, CookieJar};
 use crate::util::device::{generate_device_id, generate_wnmcid, random_hex};
 use crate::util::ip::generate_random_chinese_ip;
 
@@ -13,7 +13,7 @@ use reqwest::header::{HeaderMap, HeaderValue, COOKIE, REFERER, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// 特殊状态码集合（视为 200）
 static SPECIAL_STATUS_CODES: LazyLock<std::collections::HashSet<i64>> =
@@ -87,6 +87,8 @@ pub struct RequestOption {
     /// 一起返回给调用方。登录类接口需要读 `redirectUrl` / `verifyUrl`，
     /// 若在请求层直接抛出，验证链接就永远到不了宿主。
     pub accept_business_errors: bool,
+    /// 覆盖请求 cookie 中的字段（如 scrobble 的 `os=osx`）。
+    pub cookie_overrides: Vec<(&'static str, &'static str)>,
 }
 
 /// API 响应
@@ -98,15 +100,69 @@ pub struct ApiResponse {
     pub cookie: Vec<String>,
 }
 
+impl ApiResponse {
+    /// 原始业务码（整数或十进制字符串）。特殊业务码不会被替换为 200。
+    pub fn business_code(&self) -> Option<i64> {
+        Self::business_code_in(&self.body)
+    }
+
+    /// 从聚合响应的一个子结果中读取业务码，规则与 [`Self::business_code`] 相同。
+    pub fn business_code_in(body: &Value) -> Option<i64> {
+        let code = body.get("code")?;
+        code.as_i64().or_else(|| code.as_str()?.trim().parse().ok())
+    }
+
+    /// 仅当状态和原始业务码均为 200 时继续。适用于要求明确成功的多步骤操作，
+    /// 不用于扫码轮询等自定义状态协议。
+    pub fn require_success(&self) -> Result<()> {
+        let code = self.business_code();
+        if self.status == 200 && code == Some(200) {
+            return Ok(());
+        }
+        let failure = code.filter(|&c| c != 200).unwrap_or(if self.status == 200 {
+            502
+        } else {
+            self.status
+        });
+        Err(self.api_error(failure))
+    }
+
+    fn api_error(&self, code: i64) -> NcmError {
+        let msg = ["msg", "message"]
+            .into_iter()
+            .find_map(|key| self.body.get(key)?.as_str().filter(|msg| !msg.is_empty()))
+            .unwrap_or("Unknown error");
+        NcmError::from_api(code, msg.to_owned())
+    }
+
+    /// 聚合步骤失败时保留正文与响应 cookie，不让归一化后的 200 掩盖错误。
+    pub(crate) fn into_failed_step(mut self) -> Self {
+        if self.status == 200 {
+            self.status = self
+                .business_code()
+                .filter(|code| (400..600).contains(code))
+                .unwrap_or(502);
+        }
+        self
+    }
+}
+
 /// 跨会话共享的 XEAPI 动态公钥缓存（按 deviceId 索引）。
 pub(crate) type XeapiKeyCache =
     Arc<tokio::sync::Mutex<HashMap<String, crypto::XeapiPublicKey>>>;
 
+fn session_changed() -> NcmError {
+    NcmError::Unknown("登录状态已变化，已停止本次操作".into())
+}
+
 /// API 客户端
+///
+/// 克隆共享登录态 `CookieJar`（含 `epoch` 防串号代次）；设备 ID、匿名 token 按值复制。
 #[derive(Debug, Clone)]
 pub struct ApiClient {
     pub(crate) client: reqwest::Client,
-    cookie: Option<String>,
+    session: Arc<Mutex<CookieJar>>,
+    operation_epoch: Option<u64>,
     anonymous_token: Option<String>,
     /// 自定义设备 ID，None 则使用全局默认值
     device_id: Option<String>,
@@ -115,6 +171,18 @@ pub struct ApiClient {
 }
 
 impl ApiClient {
+    /// 复合调用只绑定一次登录代次；每个阶段仍读取同一代次内最新的响应 Cookie，
+    /// 若中途登出/换号（`epoch` 改变），后续步骤立即中止。
+    pub(crate) fn operation(&self, query: &crate::api::Query) -> std::borrow::Cow<'_, Self> {
+        if self.operation_epoch.is_some() || query.cookie.is_some() {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let epoch = self.session.lock().unwrap().epoch();
+        let mut client = self.clone();
+        client.operation_epoch = Some(epoch);
+        std::borrow::Cow::Owned(client)
+    }
+
     /// 创建新的 API 客户端
     pub fn new(cookie: Option<String>) -> Self {
         let client = Self::client_builder()
@@ -154,9 +222,14 @@ impl ApiClient {
         client: reqwest::Client,
         xeapi_key_state: XeapiKeyCache,
     ) -> Self {
+        let mut jar = CookieJar::default();
+        if let Some(cookie) = cookie {
+            jar.replace(&cookie);
+        }
         Self {
             client,
-            cookie,
+            session: Arc::new(Mutex::new(jar)),
+            operation_epoch: None,
             anonymous_token: None,
             device_id: None,
             xeapi_key_state,
@@ -175,9 +248,34 @@ impl ApiClient {
         Ok(Self::with_transport(cookie, client))
     }
 
-    /// 设置 cookie
-    pub fn set_cookie(&mut self, cookie: String) {
-        self.cookie = Some(cookie);
+    /// 整体替换会话 cookie（`k=v; k2=v2`）；推进 `epoch`，此前发出的请求不会把旧 cookie 写回。
+    pub fn set_cookie(&self, cookie: String) {
+        self.session.lock().unwrap().replace(&cookie);
+    }
+
+    /// 清空会话 cookie（登出）。清空前已发出的请求，其响应不会再写回 cookie。
+    pub fn clear_cookie(&self) {
+        self.session.lock().unwrap().replace("");
+    }
+
+    /// 当前会话 cookie（Cookie 请求头格式）；未登录且没有服务端下发的 cookie 时为 `None`。
+    pub fn cookie(&self) -> Option<String> {
+        let jar = self.session.lock().unwrap();
+        if jar.is_empty() {
+            None
+        } else {
+            Some(jar.header())
+        }
+    }
+
+    /// 会话 cookie 中某一项的原始值，例如用 `MUSIC_U` 判断是否已登录。
+    pub fn cookie_value(&self, name: &str) -> Option<String> {
+        self.session.lock().unwrap().get(name).map(str::to_owned)
+    }
+
+    /// 当前会话代次（仅用于测试与复合操作校验）。
+    pub fn session_epoch(&self) -> u64 {
+        self.session.lock().unwrap().epoch()
     }
 
     /// 设置匿名 token
@@ -339,13 +437,29 @@ impl ApiClient {
             }
         }
 
-        // Cookie 处理
+        // Cookie 处理：临时 options.cookie 仅作用于本次请求，不读写共享会话。
+        let uses_shared_session = options.cookie.is_none();
+        let (request_epoch, session_cookie_header) = if uses_shared_session {
+            let jar = self.session.lock().unwrap();
+            let current = jar.epoch();
+            if let Some(bound) = self.operation_epoch {
+                if current != bound {
+                    return Err(session_changed());
+                }
+            }
+            (Some(current), Some(jar.header()))
+        } else {
+            (None, None)
+        };
         let cookie_str = options
             .cookie
             .as_deref()
-            .or(self.cookie.as_deref())
+            .or(session_cookie_header.as_deref())
             .unwrap_or("");
         let mut cookie_map = cookie_to_json(cookie_str);
+        for (k, v) in &options.cookie_overrides {
+            cookie_map.insert((*k).to_string(), (*v).to_string());
+        }
         let requested_os = cookie_map.get("os").cloned();
         let requested_appver = cookie_map.get("appver").cloned();
         let requested_osver = cookie_map.get("osver").cloned();
@@ -707,12 +821,25 @@ impl ApiClient {
                 .await?
         };
 
-        // 处理响应 cookie
-        let resp_cookies: Vec<String> = response
+        // 处理响应 cookie：先保留原始 Set-Cookie 给 CookieJar 解析 Max-Age/Expires，
+        // ApiResponse.cookie 继续返回 key=value 对保持兼容。
+        let raw_set_cookies: Vec<String> = response
             .headers()
             .get_all("set-cookie")
             .iter()
             .filter_map(|v| v.to_str().ok())
+            .map(str::to_owned)
+            .collect();
+        if let Some(expected_epoch) = request_epoch {
+            let mut jar = self.session.lock().unwrap();
+            if jar.epoch() == expected_epoch {
+                for sc in &raw_set_cookies {
+                    jar.apply_set_cookie(sc);
+                }
+            }
+        }
+        let resp_cookies: Vec<String> = raw_set_cookies
+            .iter()
             .map(|s| {
                 // 仅保留第一个分号前的部分 (key=value)
                 s.split(';').next().unwrap_or("").trim().to_string()

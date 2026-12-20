@@ -9,8 +9,7 @@ impl ApiClient {
     /// 订阅/取消订阅电台
     /// 对应 /dj/sub
     pub async fn dj_sub(&self, query: &Query) -> Result<ApiResponse> {
-        let t = query.get_or("t", "1");
-        let path = if t == "1" { "sub" } else { "unsub" };
+        let path = query.subscription_action()?;
         let data = json!({
             "id": query.get_or("rid", "0")
         });

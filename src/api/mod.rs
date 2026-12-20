@@ -11,6 +11,7 @@ mod like;
 mod likelist;
 mod lyric;
 mod lyric_new;
+mod relay_play_state_submit;
 mod scrobble;
 mod song_chorus;
 mod song_detail;
@@ -74,6 +75,7 @@ mod playlist_subscribers;
 mod playlist_tags_update;
 mod playlist_track_add;
 mod playlist_track_all;
+pub use playlist_track_all::PlaylistSnapshot;
 mod playlist_track_delete;
 mod playlist_tracks;
 mod playlist_update;
@@ -140,7 +142,9 @@ mod personalized_newsong;
 mod personalized_privatecontent;
 mod personalized_privatecontent_list;
 mod program_recommend;
+mod dislike_list;
 mod recommend_resource;
+mod recommend_songs_v1;
 mod recommend_songs;
 mod recommend_songs_dislike;
 
@@ -355,6 +359,7 @@ mod mlog_url;
 // ---- 听歌足迹 ----
 mod listen_data_realtime_report;
 mod listen_data_report;
+mod listen_data_song_play_rank;
 mod listen_data_today_song;
 mod listen_data_total;
 mod listen_data_year_report;
@@ -544,11 +549,61 @@ impl Query {
     ///
     /// 替代 `query.get_or("like", "true") == "true"` 模式
     pub fn get_bool(&self, key: &str, default: bool) -> bool {
-        match self.params.get(key).map(|s| s.as_str()) {
-            Some("true") | Some("1") => true,
-            Some("false") | Some("0") => false,
-            _ => default,
+        self.get(key).and_then(Self::parse_bool).unwrap_or(default)
+    }
+
+    fn parse_bool(value: &str) -> Option<bool> {
+        match value {
+            "true" | "1" => Some(true),
+            "false" | "0" => Some(false),
+            _ => None,
         }
+    }
+
+    /// 严格解析 bool：只有省略参数才使用默认值，传入非法值直接报 `InvalidParam`。
+    pub(crate) fn strict_bool(&self, key: &str, default: bool) -> crate::error::Result<bool> {
+        let Some(value) = self.get(key) else {
+            return Ok(default);
+        };
+        Self::parse_bool(value).ok_or_else(|| {
+            crate::error::NcmError::InvalidParam(format!("{key} 必须为 true、1、false 或 0"))
+        })
+    }
+
+    /// 写操作必须显式选择方向 `t=1` 或 `t=0`。
+    pub(crate) fn toggle(&self) -> crate::error::Result<bool> {
+        match self.get("t") {
+            Some("1") => Ok(true),
+            Some("0") => Ok(false),
+            _ => Err(crate::error::NcmError::InvalidParam(
+                "t 必须为 1 或 0".into(),
+            )),
+        }
+    }
+
+    pub(crate) fn subscription_action(&self) -> crate::error::Result<&'static str> {
+        Ok(if self.toggle()? { "sub" } else { "unsub" })
+    }
+
+    pub(crate) fn resource_thread(&self, id: &str) -> crate::error::Result<String> {
+        let prefix = crate::util::config::RESOURCE_TYPE_MAP
+            .get(self.get("type").unwrap_or("0"))
+            .copied()
+            .ok_or_else(|| crate::error::NcmError::InvalidParam("不支持的资源类型".into()))?;
+        Ok(format!("{prefix}{id}"))
+    }
+
+    /// 复合评论、资源点赞与评论点赞接口对动态 (`type=6`) 要求显式提供非空 `threadId`。
+    pub(crate) fn action_thread(&self) -> crate::error::Result<std::borrow::Cow<'_, str>> {
+        if self.get("type") == Some("6") {
+            return self
+                .get("threadId")
+                .filter(|id| !id.trim().is_empty())
+                .map(std::borrow::Cow::Borrowed)
+                .ok_or_else(|| crate::error::NcmError::InvalidParam("动态必须提供 threadId".into()));
+        }
+        self.resource_thread(self.get("id").unwrap_or("0"))
+            .map(std::borrow::Cow::Owned)
     }
 
     pub(crate) fn comment_thread_id(&self, resource_type: &str) -> String {
@@ -576,6 +631,10 @@ impl Query {
             domain: self.domain.clone(),
             check_token: false,
             accept_business_errors: false,
+            cookie_overrides: Vec::new(),
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

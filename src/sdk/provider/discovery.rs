@@ -15,8 +15,24 @@ pub async fn get_recommended_songs(
     let res =
         if req.mode.eq_ignore_ascii_case("dailystyle") || req.mode.eq_ignore_ascii_case("style") {
             client.recommend_category_songs(&q).await
-        } else {
+        } else if req.mode.eq_ignore_ascii_case("legacy") {
             client.recommend_songs(&q).await
+        } else {
+            // 优先使用新版 xeapi recommend_songs_v1；若失败或返回空列表则平滑回退 recommend_songs。
+            match client.recommend_songs_v1(&q).await {
+                Ok(v1)
+                    if v1.business_code() == Some(200)
+                        && (v1.body["data"]["dailySongs"]
+                            .as_array()
+                            .is_some_and(|a| !a.is_empty())
+                            || v1.body["data"]["songs"]
+                                .as_array()
+                                .is_some_and(|a| !a.is_empty())) =>
+                {
+                    Ok(v1)
+                }
+                _ => client.recommend_songs(&q).await,
+            }
         }
         .map_err(|e| Failure {
             category: "Network".to_string(),
@@ -510,6 +526,7 @@ mod tests {
                 album: None,
                 coverUrl: None,
                 albumId: None,
+                mvId: None,
             })
             .collect();
         let limit = 30;
@@ -539,6 +556,7 @@ mod tests {
                 album: None,
                 coverUrl: None,
                 albumId: None,
+                mvId: None,
             })
             .collect();
         items.truncate(req.limit.max(0) as usize);

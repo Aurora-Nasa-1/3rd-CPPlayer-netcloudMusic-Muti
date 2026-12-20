@@ -9,8 +9,7 @@ impl ApiClient {
     /// 收藏/取消收藏歌手
     /// 对应 /artist/sub
     pub async fn artist_sub(&self, query: &Query) -> Result<ApiResponse> {
-        let t = query.get_or("t", "1");
-        let path = if t == "1" { "sub" } else { "unsub" };
+        let path = query.subscription_action()?;
         let id = query.get_or("id", "0");
         let data = json!({
             "artistId": id,

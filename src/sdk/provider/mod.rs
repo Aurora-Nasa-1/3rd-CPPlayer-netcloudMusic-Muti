@@ -1822,6 +1822,46 @@ impl NeteaseSdkProvider {
                 res.write(&mut w);
                 Ok(w.finish())
             }
+            tags::SUBMITPLAYSTATE => {
+                let req = PlayStateRequest::read(&mut r).map_err(|e| Failure {
+                    category: "Runtime".to_string(),
+                    message: format!("Wire decode error: {}", e),
+                })?;
+                let res = tracks::submit_play_state(&self.client, req).await?;
+                let mut w = WireWriter::new();
+                res.write(&mut w);
+                Ok(w.finish())
+            }
+            tags::UPDATEPLAYLISTPLAYCOUNT => {
+                let req = IdRequest::read(&mut r).map_err(|e| Failure {
+                    category: "Runtime".to_string(),
+                    message: format!("Wire decode error: {}", e),
+                })?;
+                let res = playlists::update_playlist_playcount(&self.client, req).await?;
+                let mut w = WireWriter::new();
+                res.write(&mut w);
+                Ok(w.finish())
+            }
+            tags::GETLISTENINGSTATS => {
+                let req = ListeningStatsRequest::read(&mut r).map_err(|e| Failure {
+                    category: "Runtime".to_string(),
+                    message: format!("Wire decode error: {}", e),
+                })?;
+                let res = accounts::get_listening_stats(&self.client, req).await?;
+                let mut w = WireWriter::new();
+                res.write(&mut w);
+                Ok(w.finish())
+            }
+            tags::GETDISLIKELIST => {
+                let req = PageRequest::read(&mut r).map_err(|e| Failure {
+                    category: "Runtime".to_string(),
+                    message: format!("Wire decode error: {}", e),
+                })?;
+                let res = accounts::get_dislike_list(&self.client, req).await?;
+                let mut w = WireWriter::new();
+                res.write(&mut w);
+                Ok(w.finish())
+            }
             _ => Err(Failure {
                 category: "Unsupported".to_string(),
                 message: format!("Unsupported operation tag: {}", operation),

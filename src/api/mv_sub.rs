@@ -9,8 +9,7 @@ impl ApiClient {
     /// 收藏/取消收藏 MV
     /// 对应 /mv/sub
     pub async fn mv_sub(&self, query: &Query) -> Result<ApiResponse> {
-        let t = query.get_or("t", "1");
-        let path = if t == "1" { "sub" } else { "unsub" };
+        let path = query.subscription_action()?;
         let mvid = query.get_or("mvid", "0");
         let data = json!({
             "mvId": mvid,

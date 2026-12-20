@@ -22,7 +22,7 @@ pub mod jni_bridge {
 #[cfg(feature = "server")]
 pub mod server;
 
-pub use api::Query;
+pub use api::{PlaylistSnapshot, Query};
 pub use error::NcmError;
 pub use request::{ApiClient, ApiResponse, CryptoType, RequestOption};
 

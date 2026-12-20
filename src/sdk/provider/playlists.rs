@@ -563,3 +563,24 @@ pub async fn get_playlist_import_status(
         message: None,
     })
 }
+
+pub async fn update_playlist_playcount(
+    client: &ApiClient,
+    req: IdRequest,
+) -> Result<MutationResult, Failure> {
+    let mut q = Query::new();
+    q.params.insert("id".to_string(), req.id.clone());
+
+    let res = client
+        .playlist_update_playcount(&q)
+        .await
+        .map_err(|e| Failure {
+            category: "Network".to_string(),
+            message: e.to_string(),
+        })?;
+
+    Ok(MutationResult {
+        success: res.business_code() == Some(200),
+        id: Some(req.id),
+    })
+}

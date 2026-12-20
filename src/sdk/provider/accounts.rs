@@ -1005,9 +1005,8 @@ pub async fn dislike_song(client: &ApiClient, req: IdRequest) -> Result<Mutation
         message: e.to_string(),
     })?;
 
-    let code = res.body["code"].as_i64().unwrap_or(0);
     Ok(MutationResult {
-        success: code == 200,
+        success: res.business_code() == Some(200),
         id: Some(req.id),
     })
 }
@@ -1070,6 +1069,175 @@ fn extract_replacement_tracks(body: &serde_json::Value) -> Vec<Track> {
         }
     }
     Vec::new()
+}
+
+pub async fn get_listening_stats(
+    client: &ApiClient,
+    req: ListeningStatsRequest,
+) -> Result<ListeningStats, Failure> {
+    let range = match req.range.as_str() {
+        "week" | "month" | "year" => req.range.clone(),
+        _ => "month".to_string(),
+    };
+
+    let mut rank_q = Query::new();
+    rank_q.params.insert("type".to_string(), range.clone());
+    let rank_tracks = match client.listen_data_song_play_rank(&rank_q).await {
+        Ok(res) if res.business_code() == Some(200) => {
+            let list = res.body["data"]["list"]
+                .as_array()
+                .or_else(|| res.body["data"]["songs"].as_array())
+                .or_else(|| res.body["data"].as_array());
+            list.map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let song_val = item
+                            .get("song")
+                            .or_else(|| item.get("simpleSong"))
+                            .unwrap_or(item);
+                        let track = parse_track(song_val);
+                        if track.id.is_empty() || track.title.is_empty() {
+                            return None;
+                        }
+                        let play_count = item
+                            .get("playCount")
+                            .or_else(|| item.get("count"))
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0);
+                        let score = item
+                            .get("score")
+                            .and_then(|v| v.as_i64())
+                            .map(|n| n as i32);
+                        Some(RankedTrack {
+                            track,
+                            playCount: play_count,
+                            score,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+
+    let mut total_play_count: Option<i64> = None;
+    let mut total_duration_ms: Option<i64> = None;
+    if let Ok(res) = client.listen_data_total(&Query::new()).await {
+        if res.business_code() == Some(200) {
+            let data = &res.body["data"];
+            total_play_count = data
+                .get("totalPlayCount")
+                .or_else(|| data.get("playCount"))
+                .or_else(|| data.get("listenCount"))
+                .and_then(|v| v.as_i64());
+            total_duration_ms = data
+                .get("totalPlayDuration")
+                .or_else(|| data.get("duration"))
+                .and_then(|v| v.as_i64())
+                .map(|v| if v > 0 && v < 10_000_000 { v * 1000 } else { v });
+        }
+    }
+
+    if range != "year" && total_duration_ms.is_none() {
+        let mut rt_q = Query::new();
+        rt_q.params.insert("type".to_string(), range.clone());
+        if let Ok(res) = client.listen_data_realtime_report(&rt_q).await {
+            if res.business_code() == Some(200) {
+                let data = &res.body["data"];
+                total_duration_ms = data
+                    .get("totalDuration")
+                    .or_else(|| data.get("duration"))
+                    .or_else(|| data.get("listenTime"))
+                    .and_then(|v| v.as_i64())
+                    .map(|v| if v > 0 && v < 10_000_000 { v * 1000 } else { v });
+                if total_play_count.is_none() {
+                    total_play_count = data
+                        .get("totalPlayCount")
+                        .or_else(|| data.get("playCount"))
+                        .and_then(|v| v.as_i64());
+                }
+            }
+        }
+    }
+
+    let today_play_count = match client.listen_data_today_song(&Query::new()).await {
+        Ok(res) if res.business_code() == Some(200) => res.body["data"]["songs"]
+            .as_array()
+            .or_else(|| res.body["data"].as_array())
+            .map(|arr| arr.len() as i32)
+            .or_else(|| res.body["data"]["count"].as_i64().map(|n| n as i32)),
+        _ => None,
+    };
+
+    Ok(ListeningStats {
+        range,
+        totalPlayCount: total_play_count,
+        totalDurationMs: total_duration_ms,
+        todayPlayCount: today_play_count,
+        rankTracks: rank_tracks,
+    })
+}
+
+pub async fn get_dislike_list(
+    client: &ApiClient,
+    req: PageRequest,
+) -> Result<TrackPage, Failure> {
+    let res = client.dislike_list(&Query::new()).await.map_err(|e| Failure {
+        category: "Network".to_string(),
+        message: e.to_string(),
+    })?;
+
+    if res.business_code().is_some_and(|code| code != 200) {
+        let msg = res.body["msg"]
+            .as_str()
+            .or_else(|| res.body["message"].as_str())
+            .unwrap_or("Failed to load dislike list")
+            .to_string();
+        return Err(Failure {
+            category: if res.business_code() == Some(301) {
+                "Authentication".to_string()
+            } else {
+                "Network".to_string()
+            },
+            message: msg,
+        });
+    }
+
+    let raw_list = res.body["data"]["list"]
+        .as_array()
+        .or_else(|| res.body["data"]["songs"].as_array())
+        .or_else(|| res.body["data"].as_array())
+        .or_else(|| res.body["songs"].as_array());
+
+    let all: Vec<Track> = raw_list
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let song_val = item
+                        .get("song")
+                        .or_else(|| item.get("track"))
+                        .or_else(|| item.get("simpleSong"))
+                        .unwrap_or(item);
+                    let track = parse_track(song_val);
+                    if track.id.is_empty() || track.title.is_empty() {
+                        None
+                    } else {
+                        Some(track)
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let total = all.len();
+    let start = (req.offset.max(0) as usize).min(total);
+    let end = start.saturating_add(req.limit.max(0) as usize).min(total);
+    Ok(TrackPage {
+        items: all[start..end].to_vec(),
+        total: Some(total as i64),
+        hasMore: Some(end < total),
+    })
 }
 
 #[cfg(test)]

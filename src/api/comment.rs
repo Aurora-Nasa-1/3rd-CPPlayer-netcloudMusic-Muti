@@ -10,15 +10,17 @@ impl ApiClient {
     /// 对应 /comment
     /// t: 1=发送, 0=删除, 2=回复
     pub async fn comment(&self, query: &Query) -> Result<ApiResponse> {
-        let t = query.get_or("t", "1");
-        let action = match t.as_str() {
-            "1" => "add",
-            "0" => "delete",
-            "2" => "reply",
-            _ => "add",
+        let action = match query.get("t") {
+            Some("1") => "add",
+            Some("0") => "delete",
+            Some("2") => "reply",
+            _ => {
+                return Err(crate::error::NcmError::InvalidParam(
+                    "t 必须为 0、1 或 2".into(),
+                ))
+            }
         };
-        let resource_type = query.get_or("type", "0");
-        let thread_id = query.comment_thread_id(&resource_type);
+        let thread_id = query.action_thread()?;
         let mut data = json!({
             "threadId": thread_id
         });

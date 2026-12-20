@@ -168,8 +168,8 @@ if ($hasPython) {
         # 会在类型阶段明确拒绝，而不是把 SDK 包当旧 JNI Provider 静默加载。
         type = "native"
         contract = "kmp-sdk-v1"
-        # 契约修订 2：Track 尾部追加 albumId，本包按 7 字段编码。
-        contractRevision = 3
+        # 契约修订 4：Track 尾部追加 albumId 与 mvId，本包按 8 字段编码。
+        contractRevision = 4
         entryPoint = "ncm_api_rs.dll"
         icon = "assets/icon.svg"
         supportedAbis = @("x86_64")

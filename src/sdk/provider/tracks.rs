@@ -283,9 +283,36 @@ pub async fn scrobble_track(
         message: e.to_string(),
     })?;
 
-    let code = res.body["code"].as_i64().unwrap_or(0);
     Ok(MutationResult {
-        success: code == 200,
+        success: res.business_code() == Some(200),
+        id: Some(req.id),
+    })
+}
+
+pub async fn submit_play_state(
+    client: &ApiClient,
+    req: PlayStateRequest,
+) -> Result<MutationResult, Failure> {
+    let mut q = Query::new();
+    q.params.insert("id".to_string(), req.id.clone());
+    q.params
+        .insert("progress".to_string(), req.progressSeconds.max(0).to_string());
+    q.params.insert("playMode".to_string(), req.playMode);
+    if let Some(session_id) = req.sessionId.filter(|s| !s.is_empty()) {
+        q.params.insert("sessionId".to_string(), session_id);
+    }
+    q.params.insert("type".to_string(), req.r#type);
+
+    let res = client
+        .relay_play_state_submit(&q)
+        .await
+        .map_err(|e| Failure {
+            category: "Network".to_string(),
+            message: e.to_string(),
+        })?;
+
+    Ok(MutationResult {
+        success: res.business_code() == Some(200),
         id: Some(req.id),
     })
 }

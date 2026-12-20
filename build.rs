@@ -27,6 +27,7 @@ const EXCLUDED_MODULES: &[&str] = &[
     "cloud",                 // -> cloud_upload_check, cloud_upload_info, cloud_publish
     "cloud_upload_token",    // -> cloud_upload_token_check, cloud_upload_token_alloc
     "cloud_upload_complete", // -> cloud_upload_complete_info, cloud_upload_complete_pub
+    "tests",
 ];
 
 fn method_to_route(method: &str) -> String {

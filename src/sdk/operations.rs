@@ -181,6 +181,10 @@ pub mod tags {
     pub const GETSTYLETRACKS: i32 = 175;
     pub const GETTRACKTAGS: i32 = 176;
     pub const DISLIKERECOMMENDATION: i32 = 177;
+    pub const SUBMITPLAYSTATE: i32 = 178;
+    pub const UPDATEPLAYLISTPLAYCOUNT: i32 = 179;
+    pub const GETLISTENINGSTATS: i32 = 180;
+    pub const GETDISLIKELIST: i32 = 181;
 }
 
 pub mod capabilities {
@@ -356,6 +360,10 @@ pub mod capabilities {
     pub const GETSTYLETRACKS: &str = "styles.tracks";
     pub const GETTRACKTAGS: &str = "tracks.tags";
     pub const DISLIKERECOMMENDATION: &str = "recommendations.dislike";
+    pub const SUBMITPLAYSTATE: &str = "playback.playState";
+    pub const UPDATEPLAYLISTPLAYCOUNT: &str = "playlists.updatePlaycount";
+    pub const GETLISTENINGSTATS: &str = "accounts.listeningStats";
+    pub const GETDISLIKELIST: &str = "accounts.dislikeList";
 }
 
 /// Returns all capabilities supported by this SDK version.
@@ -533,5 +541,9 @@ pub fn all_capabilities() -> Vec<&'static str> {
         capabilities::GETSTYLETRACKS,
         capabilities::GETTRACKTAGS,
         capabilities::DISLIKERECOMMENDATION,
+        capabilities::SUBMITPLAYSTATE,
+        capabilities::UPDATEPLAYLISTPLAYCOUNT,
+        capabilities::GETLISTENINGSTATS,
+        capabilities::GETDISLIKELIST,
     ]
 }

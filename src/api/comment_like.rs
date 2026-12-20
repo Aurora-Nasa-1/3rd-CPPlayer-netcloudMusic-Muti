@@ -9,10 +9,8 @@ impl ApiClient {
     /// 评论点赞/取消点赞
     /// 对应 /comment/like
     pub async fn comment_like(&self, query: &Query) -> Result<ApiResponse> {
-        let t = query.get_or("t", "1");
-        let path = if t == "1" { "like" } else { "unlike" };
-        let resource_type = query.get_or("type", "0");
-        let thread_id = query.comment_thread_id(&resource_type);
+        let path = if query.toggle()? { "like" } else { "unlike" };
+        let thread_id = query.action_thread()?;
         let data = json!({
             "threadId": thread_id,
             "commentId": query.get_or("cid", "0")

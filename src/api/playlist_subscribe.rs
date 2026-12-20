@@ -9,8 +9,15 @@ impl ApiClient {
     /// 收藏/取消收藏歌单
     /// 对应 /playlist/subscribe
     pub async fn playlist_subscribe(&self, query: &Query) -> Result<ApiResponse> {
-        let t = query.get_or("t", "1");
-        let path = if t == "1" { "subscribe" } else { "unsubscribe" };
+        let path = match query.get("t") {
+            Some("1") => "subscribe",
+            Some("0") | Some("2") => "unsubscribe",
+            _ => {
+                return Err(crate::error::NcmError::InvalidParam(
+                    "t 必须为 0、1 或 2".into(),
+                ))
+            }
+        };
         let data = json!({
             "id": query.get_or("id", "0")
         });

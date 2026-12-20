@@ -350,6 +350,17 @@ pub fn parse_track(song: &Value) -> Track {
         .map(|n| n.to_string())
         .or_else(|| song["album"]["id"].as_i64().map(|n| n.to_string()));
 
+    // 契约修订 4 追加的可选字段：上游用 mv / mvid / mvId 表示歌曲关联 MV ID，0 视为无 MV。
+    let mv_id = ["mv", "mvid", "mvId"]
+        .into_iter()
+        .find_map(|key| {
+            song.get(key).and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str()?.trim().parse::<i64>().ok())
+            })
+        })
+        .filter(|&id| id > 0);
+
     Track {
         id,
         title,
@@ -358,6 +369,7 @@ pub fn parse_track(song: &Value) -> Track {
         album,
         coverUrl: cover_url,
         albumId: album_id,
+        mvId: mv_id,
     }
 }
 

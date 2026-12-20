@@ -44,6 +44,8 @@ pub struct Track {
     pub coverUrl: Option<String>,
     /// Optional provider-local album ID that links this track to its album page; opaque, not a CPMediaId.
     pub albumId: Option<String>,
+    /// Optional provider-local MV ID associated with this track; null means no MV is known, not an error.
+    pub mvId: Option<i64>,
 }
 
 impl Track {
@@ -55,6 +57,7 @@ impl Track {
         w.optional(self.album.as_deref(), |w, s| w.string(s));
         w.optional(self.coverUrl.as_deref(), |w, s| w.string(s));
         w.optional(self.albumId.as_deref(), |w, s| w.string(s));
+        w.optional(self.mvId.as_ref(), |w, &v| w.long(v));
     }
 
     pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
@@ -66,6 +69,7 @@ impl Track {
             album: r.optional(|r| r.string())?,
             coverUrl: r.optional(|r| r.string())?,
             albumId: r.optional(|r| r.string())?,
+            mvId: r.optional(|r| r.long())?,
         })
     }
 }
@@ -5222,6 +5226,109 @@ impl DislikeFeedbackResult {
             success: r.bool()?,
             id: r.optional(|r| r.string())?,
             replacementTracks: r.list(|r| Track::read(r))?,
+        })
+    }
+}
+
+/// Real-time playback state snapshot submitted to the provider for cloud relay and listening sync.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PlayStateRequest {
+    pub id: String,
+    pub progressSeconds: i32,
+    pub playMode: String,
+    pub sessionId: Option<String>,
+    #[serde(rename = "type")]
+    pub r#type: String,
+}
+
+impl PlayStateRequest {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.string(&self.id);
+        w.int(self.progressSeconds);
+        w.string(&self.playMode);
+        w.optional(self.sessionId.as_deref(), |w, s| w.string(s));
+        w.string(&self.r#type);
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            id: r.string()?,
+            progressSeconds: r.int()?,
+            playMode: r.string()?,
+            sessionId: r.optional(|r| r.string())?,
+            r#type: r.string()?,
+        })
+    }
+}
+
+/// Requested aggregation window for cloud listening statistics.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ListeningStatsRequest {
+    pub range: String,
+}
+
+impl ListeningStatsRequest {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.string(&self.range);
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            range: r.string()?,
+        })
+    }
+}
+
+/// One track paired with its cloud play count and optional ranking score.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RankedTrack {
+    pub track: Track,
+    pub playCount: i64,
+    pub score: Option<i32>,
+}
+
+impl RankedTrack {
+    pub fn write(&self, w: &mut WireWriter) {
+        self.track.write(w);
+        w.long(self.playCount);
+        w.optional(self.score.as_ref(), |w, &v| w.int(v));
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            track: Track::read(r)?,
+            playCount: r.long()?,
+            score: r.optional(|r| r.int())?,
+        })
+    }
+}
+
+/// Aggregated cloud listening statistics and top ranked tracks for a time range.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ListeningStats {
+    pub range: String,
+    pub totalPlayCount: Option<i64>,
+    pub totalDurationMs: Option<i64>,
+    pub todayPlayCount: Option<i32>,
+    pub rankTracks: Vec<RankedTrack>,
+}
+
+impl ListeningStats {
+    pub fn write(&self, w: &mut WireWriter) {
+        w.string(&self.range);
+        w.optional(self.totalPlayCount.as_ref(), |w, &v| w.long(v));
+        w.optional(self.totalDurationMs.as_ref(), |w, &v| w.long(v));
+        w.optional(self.todayPlayCount.as_ref(), |w, &v| w.int(v));
+        w.list(&self.rankTracks, |w, item| item.write(w));
+    }
+
+    pub fn read(r: &mut WireReader) -> Result<Self, WireError> {
+        Ok(Self {
+            range: r.string()?,
+            totalPlayCount: r.optional(|r| r.long())?,
+            totalDurationMs: r.optional(|r| r.long())?,
+            todayPlayCount: r.optional(|r| r.int())?,
+            rankTracks: r.list(|r| RankedTrack::read(r))?,
         })
     }
 }
