@@ -235,13 +235,25 @@ def main() -> int:
         # 以旧 JSON 协议调用 nativeCallApi。1.8.8 起识别 native，仍正常加载。
         "type": "native",
         "contract": "kmp-sdk-v1",
-        # 契约修订 4 起 Track 尾部追加 albumId 与 mvId，本包按 8 字段编码。
+        # 契约修订 5 起支持 qr.scan / qr.confirm / qr.cancel 与 webviewLogin.qrAuthorizeUrlPrefixes。
         # 声明修订号后，低于该修订的宿主会明确拒绝，而不是解码出错误数据。
-        "contractRevision": 4,
+        "contractRevision": 5,
         "entryPoint": entry_point,
         "supportedAbis": abis,
         "defaultCountryCode": "86",
         "icon": "assets/icon.svg",
+        "loginMethods": ["qr", "phone", "email", "webview", "cookie"],
+        "webviewLogin": {
+            "loginUrl": "https://music.163.com/login",
+            "cookieUrls": ["https://music.163.com"],
+            "cookieKeys": ["MUSIC_U", "__csrf"],
+            "requiredCookieKeys": ["MUSIC_U"],
+            "qrAuthorizeUrlPrefixes": [
+                "https://music.163.com/login",
+                "https://st.music.163.com/encrypt-pages",
+            ],
+            "mode": "cookie",
+        },
         "sdkOrigins": [
             "https://music.163.com",
             "https://interface.music.163.com",
@@ -253,12 +265,12 @@ def main() -> int:
         # knownCapabilities 决定是否显示「消息」「动态」，运行期方法能力另由
         # MusicProvider.capabilities() 判定。漏标签会把已实现的私信/动态显示成
         # 「不支持」，所以新增 SDK 能力时必须同步这份列表。
-        # webviewLogin（webview.url/check）与 directoryBrowser 尚未实现，不声明；
         # 云盘上传分片/完成后在 uploads.rs 如实报 Unsupported，其余云盘读写真实。
         "capabilities": [
             "search",
             "playback",
             "qrLogin",
+            "webviewLogin",
             "wordSyncedLyrics",
             "comments",
             "cloudDrive",

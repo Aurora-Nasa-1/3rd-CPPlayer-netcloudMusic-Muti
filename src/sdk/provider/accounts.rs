@@ -386,6 +386,67 @@ fn phone_login_result(body: &serde_json::Value, response_cookies: &[String]) -> 
     auth_result_from_body(body, response_cookies)
 }
 
+/// 从 `AuthActionRequest.extraJson` 中提取 `url` 字段。
+fn auth_extra_url(extra_json: Option<&str>) -> Option<String> {
+    let raw = extra_json?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_str(raw).ok()?;
+    val.get("url")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
+/// 严格校验并提取网易云登录二维码里的 `codekey`（接受纯 key 或 `https://music.163.com/...codekey=...`）。
+fn extract_netease_qr_login_key(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if !trimmed.contains("://") {
+        // 纯 key 仅允许常见 URL-safe 字符，避免注入到查询串
+        return trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+            .then(|| trimmed.to_string());
+    }
+    let parsed = reqwest::Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host != "music.163.com" {
+        return None;
+    }
+    parsed
+        .query_pairs()
+        .find(|(k, _)| k.eq_ignore_ascii_case("codekey"))
+        .map(|(_, v)| v.into_owned())
+        .filter(|v| {
+            !v.is_empty()
+                && v.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+        })
+}
+
+/// 严格校验网易云风控验证二维码 URL（仅放行 `https://st.music.163.com/encrypt-pages`）。
+fn extract_netease_verify_qr_url(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    let parsed = reqwest::Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host == "st.music.163.com" && parsed.path().starts_with("/encrypt-pages") {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
+}
+
 pub async fn authenticate(
     client: &ApiClient,
     req: AuthActionRequest,
@@ -473,9 +534,8 @@ pub async fn authenticate(
                         None
                     }
                 });
-            let success = code == Some(803);
             Ok(AuthActionResult {
-                success,
+                success: code == Some(803),
                 code: code.map(|n| n as i32),
                 status: code.map(|n| n as i32),
                 cookie,
@@ -483,6 +543,90 @@ pub async fn authenticate(
                 ..Default::default()
             })
         }
+        "qr.scan" | "qr_scan" | "qrscan" => {
+            let extra_url = auth_extra_url(req.extraJson.as_deref());
+            let candidate = extra_url
+                .as_deref()
+                .or(req.key.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| Failure {
+                    category: "Validation".to_string(),
+                    message: "qr.scan requires key or extraJson.url".to_string(),
+                })?;
+
+            if let Some(verify_url) = extract_netease_verify_qr_url(candidate) {
+                return Ok(AuthActionResult {
+                    success: true,
+                    code: Some(200),
+                    status: Some(200),
+                    url: Some(verify_url.clone()),
+                    verifyUrl: Some(verify_url),
+                    challenge: true,
+                    message: Some("请在安全验证页面完成核验".to_string()),
+                    ..Default::default()
+                });
+            }
+
+            if let Some(codekey) = extract_netease_qr_login_key(candidate) {
+                let confirm_url = format!("https://music.163.com/login?codekey={}", codekey);
+                return Ok(AuthActionResult {
+                    success: true,
+                    code: Some(801),
+                    status: Some(801),
+                    key: Some(codekey),
+                    url: Some(confirm_url.clone()),
+                    verifyUrl: Some(confirm_url),
+                    challenge: true,
+                    message: Some("请在官方确认页完成授权登录".to_string()),
+                    ..Default::default()
+                });
+            }
+
+            Err(Failure {
+                category: "Validation".to_string(),
+                message: "Unsupported or untrusted NetEase QR payload".to_string(),
+            })
+        }
+        "qr.confirm" | "qr_confirm" | "qrconfirm" => {
+            let extra_url = auth_extra_url(req.extraJson.as_deref());
+            let candidate = req
+                .key
+                .as_deref()
+                .or(extra_url.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| Failure {
+                    category: "Validation".to_string(),
+                    message: "qr.confirm requires key or extraJson.url".to_string(),
+                })?;
+            let codekey = extract_netease_qr_login_key(candidate).ok_or_else(|| Failure {
+                category: "Validation".to_string(),
+                message: "Invalid NetEase login QR codekey".to_string(),
+            })?;
+            let confirm_url = format!("https://music.163.com/login?codekey={}", codekey);
+            // 上游 Node.js API 未封装官方移动端确认接口，先返回 challenge=true + 官方确认页 URL，
+            // 由宿主进入受控网页等待页完成授权；后续抓包核实原生接口后再切直连。
+            Ok(AuthActionResult {
+                success: false,
+                code: Some(802),
+                status: Some(802),
+                key: Some(codekey),
+                url: Some(confirm_url.clone()),
+                verifyUrl: Some(confirm_url),
+                challenge: true,
+                message: Some("请在官方网页确认页点击确认登录".to_string()),
+                ..Default::default()
+            })
+        }
+        "qr.cancel" | "qr_cancel" | "qrcancel" => Ok(AuthActionResult {
+            success: true,
+            code: Some(200),
+            status: Some(200),
+            key: req.key,
+            message: Some("已取消授权".to_string()),
+            ..Default::default()
+        }),
         "login.phone" | "login_phone" | "cellphone" | "phone" => {
             let mut q = Query::new();
             add_auth_country_code(&mut q, &req, "countrycode")?;

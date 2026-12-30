@@ -162,9 +162,13 @@ mod register_anonimous;
 mod register_cellphone;
 
 // ---- 验证相关 ----
+mod captcha_safe_sent;
 mod captcha_sent;
+mod captcha_sent_v1;
 mod captcha_verify;
 mod cellphone_existence_check;
+mod device_kickoff;
+mod device_list;
 mod nickname_check;
 mod verify_get_qr;
 mod verify_qrcodestatus;

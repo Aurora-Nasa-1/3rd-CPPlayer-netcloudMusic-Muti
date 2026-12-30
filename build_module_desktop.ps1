@@ -168,14 +168,23 @@ if ($hasPython) {
         # 会在类型阶段明确拒绝，而不是把 SDK 包当旧 JNI Provider 静默加载。
         type = "native"
         contract = "kmp-sdk-v1"
-        # 契约修订 4：Track 尾部追加 albumId 与 mvId，本包按 8 字段编码。
-        contractRevision = 4
+        # 契约修订 5：支持 qr.scan / qr.confirm / qr.cancel 与 webviewLogin.qrAuthorizeUrlPrefixes。
+        contractRevision = 5
         entryPoint = "ncm_api_rs.dll"
         icon = "assets/icon.svg"
         supportedAbis = @("x86_64")
         defaultCountryCode = "86"
+        loginMethods = @("qr", "phone", "email", "webview", "cookie")
+        webviewLogin = @{
+            loginUrl = "https://music.163.com/login"
+            cookieUrls = @("https://music.163.com")
+            cookieKeys = @("MUSIC_U", "__csrf")
+            requiredCookieKeys = @("MUSIC_U")
+            qrAuthorizeUrlPrefixes = @("https://music.163.com/login", "https://st.music.163.com/encrypt-pages")
+            mode = "cookie"
+        }
         sdkOrigins = @("https://music.163.com", "https://interface.music.163.com", "https://interface3.music.163.com", "https://interfacepc.music.163.com")
-        capabilities = @("search", "playback", "qrLogin", "wordSyncedLyrics", "comments", "cloudDrive", "recommend", "lyricsSearch", "charts", "userPlaylists", "artistExplorer", "albumExplorer", "socialFeed", "messages")
+        capabilities = @("search", "playback", "qrLogin", "webviewLogin", "wordSyncedLyrics", "comments", "cloudDrive", "recommend", "lyricsSearch", "charts", "userPlaylists", "artistExplorer", "albumExplorer", "socialFeed", "messages")
         apiMap = @{ "msg/private/mark/read" = "unsupported" }
     } | ConvertTo-Json -Depth 5
     [System.IO.File]::WriteAllText("$staging/manifest.json", $manifest, (New-Object System.Text.UTF8Encoding($false)))
