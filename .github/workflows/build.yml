@@ -185,7 +185,8 @@ jobs:
 
   macos:
     name: macOS (arm64 + x86_64)
-    runs-on: macos-latest
+    # macOS arm64 (macos-latest) 托管队列持续容量不足超时，切到 Intel runner 交叉编译双架构。
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
